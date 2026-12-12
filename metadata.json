@@ -1,0 +1,6 @@
+{
+  "name": "Волна",
+  "description": "Музыкальный клиент Spotify с Material 3 Expressive, морфирующими кнопками и офлайн-плеером",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Volna</string>
+    <string name="action_play">Play</string>
+    <string name="action_next">Next Track</string>
+    <string name="action_previous">Previous Track</string>
+    <string name="cd_artwork">Track artwork</string>
+    <string name="cd_mini_player">Open player</string>
+    <string name="widget_pill_desc">Volna compact pill mini-player (4×1)</string>
+    <string name="widget_expanded_desc">Volna expanded cover player with progress &amp; like (4×2)</string>
+    <string name="widget_square_desc">Volna square artwork card (2×2)</string>
+    <string name="widget_mix_desc">Volna quick mixes: Shuffle, Liked &amp; Offline (4×2)</string>
+    <string name="widget_like_cd">Like</string>
+    <string name="widget_shuffle_all">Shuffle</string>
+    <string name="widget_liked">Liked</string>
+    <string name="widget_offline">Offline</string>
+    <string name="widget_quick_mixes_label">Quick Mixes</string>
+    <string name="preview_open_in_volna">Open in Volna</string>
+    <string name="preview_badge">Quick Preview</string>
+    <string name="preview_error">Unable to play audio file</string>
+</resources>

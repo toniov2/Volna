@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#FF181D26</color>
+    <color name="widget_surface_variant">#FF242B37</color>
+    <color name="widget_primary">#FF5CE5BE</color>
+    <color name="widget_primary_container">#FF0B4D3E</color>
+    <color name="widget_on_primary_container">#FF9EF7DC</color>
+    <color name="widget_secondary_container">#FF2B3544</color>
+    <color name="widget_on_secondary_container">#FFD7E3F4</color>
+    <color name="widget_on_surface">#FFF1F5FA</color>
+    <color name="widget_on_surface_variant">#FFA8B6C8</color>
+    <color name="widget_outline">#33FFFFFF</color>
+</resources>

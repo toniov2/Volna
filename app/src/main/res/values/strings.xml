@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Волна</string>
+    <string name="action_play">Воспроизвести</string>
+    <string name="action_next">Следующий трек</string>
+    <string name="action_previous">Предыдущий трек</string>
+    <string name="cd_artwork">Обложка трека</string>
+    <string name="cd_mini_player">Открыть плеер</string>
+    <string name="widget_pill_desc">Компактный мини-плеер Волна (4×1)</string>
+    <string name="widget_expanded_desc">Большой плеер Волна с обложкой и прогрессом (4×2)</string>
+    <string name="widget_square_desc">Квадратная карточка трека Волна (2×2)</string>
+    <string name="widget_mix_desc">Быстрые миксы Волна: Микс, Любимые и Офлайн (4×2)</string>
+    <string name="widget_like_cd">Нравится</string>
+    <string name="widget_shuffle_all">Микс</string>
+    <string name="widget_liked">Любимые</string>
+    <string name="widget_offline">Офлайн</string>
+    <string name="widget_quick_mixes_label">Быстрые миксы</string>
+    <string name="preview_open_in_volna">Открыть в Волна</string>
+    <string name="preview_badge">Быстрый просмотр</string>
+    <string name="preview_error">Не удалось воспроизвести аудиофайл</string>
+</resources>
