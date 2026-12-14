@@ -1,28 +1,38 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,17 +40,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -61,12 +77,19 @@ import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -79,6 +102,7 @@ import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.data.local.DeviceEqProfile
 import com.example.data.local.VolnaSettingsState
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
@@ -89,41 +113,58 @@ import com.example.data.model.Playlist
 import com.example.data.model.SmartMixType
 import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
+import com.example.data.model.TrackSource
 import com.example.data.model.VolnaWrappedSummary
+import com.example.player.AudioCapabilitiesReport
 import com.example.player.AudioEffectsState
-import com.example.player.AudioMeterSnapshot
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.ui.VolnaViewModel
 import com.example.ui.components.AnimatedBottomNavIcon
+import com.example.ui.components.FloatingPixelNavPill
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.LocalHapticsEnabled
+import com.example.ui.components.NavTabItem
 import com.example.ui.components.NavTabKind
+import com.example.ui.components.TabPerspectiveTurnContainer
 import com.example.ui.components.TrackActionSheet
 import com.example.ui.components.VolnaBackdropHostLayout
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.i18n.resolveAppStrings
-import com.example.ui.screens.AccountMenuSheet
+import com.example.ui.screens.AccountProfileScreen
 import com.example.ui.screens.AddToPlaylistSheet
+import com.example.ui.screens.AppearanceSettingsActions
+import com.example.ui.screens.BatchTrackEditorDialog
+import com.example.ui.screens.BehaviorSettingsActions
 import com.example.ui.screens.BookmarksBottomSheet
 import com.example.ui.screens.CollectionTracksScreen
 import com.example.ui.screens.EqualizerBottomSheet
 import com.example.ui.screens.ExpressiveMiniPlayer
+import com.example.ui.screens.FloatingWrappedBottomPill
 import com.example.ui.screens.FullScreenPlayerOverlay
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LibraryTabMode
 import com.example.ui.screens.ListeningInsightsSheet
+import com.example.ui.screens.MusicSettingsActions
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.PlaybackSettingsActions
+import com.example.ui.screens.PlayerOverlayActions
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.QueueBottomSheet
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.SettingsActions
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SleepTimerBottomSheet
+import com.example.ui.screens.SplitScreenPlayerPane
+import com.example.ui.screens.SystemSettingsActions
 import com.example.ui.screens.TrackEditorDialog
 import com.example.ui.screens.TrackInfoDialog
 import com.example.ui.screens.WrappedStoryDialog
 import com.example.ui.theme.VolnaTheme
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -139,6 +180,9 @@ object LibraryRoute
 object SettingsRoute
 
 @Serializable
+object ProfileRoute
+
+@Serializable
 data class PlaylistDetailRoute(val playlistId: String)
 
 @Serializable
@@ -149,27 +193,37 @@ data class CollectionRoute(
     val subtitle: String
 )
 
-private data class NavTabItem(
-    val routeObj: Any,
-    val qualifiedName: String,
-    val label: String,
-    val kind: NavTabKind,
-    val testTag: String
-)
+internal fun tabIndexForRoute(route: String?): Int? = when (route) {
+    HomeRoute::class.qualifiedName -> 0
+    SearchRoute::class.qualifiedName -> 1
+    LibraryRoute::class.qualifiedName -> 2
+    else -> null
+}
+
+internal fun computeDirectionalSlideSign(fromTab: Int?, toTab: Int?): Int? =
+    if (fromTab != null && toTab != null && fromTab != toTab) {
+        if (toTab > fromTab) 1 else -1
+    } else {
+        null
+    }
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var viewModel: VolnaViewModel
+    private var configuredCoilMb: Int = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        configureBoundedCoilCache()
+        configureBoundedCoilCache(100)
         viewModel = ViewModelProvider(this)[VolnaViewModel::class.java]
         handleSpotifyRedirectIfPresent(intent)
 
         setContent {
             val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
+            LaunchedEffect(settingsState.coverCacheLimitMb) {
+                configureBoundedCoilCache(settingsState.coverCacheLimitMb)
+            }
             val isDark = when (settingsState.darkThemePref) {
                 "dark" -> true
                 "light" -> false
@@ -180,7 +234,11 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalAppStrings provides appStrings) {
-                VolnaTheme(darkTheme = isDark, dynamicColor = settingsState.dynamicColorPref) {
+                VolnaTheme(
+                    darkTheme = isDark,
+                    dynamicColor = settingsState.dynamicColorPref,
+                    accentPreset = settingsState.accentPalettePreset
+                ) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
@@ -206,7 +264,7 @@ class MainActivity : ComponentActivity() {
         val openAudioUri = intent?.getStringExtra(AudioPreviewActivity.EXTRA_OPEN_AUDIO_URI)
         if (!openAudioUri.isNullOrBlank()) {
             intent.removeExtra(AudioPreviewActivity.EXTRA_OPEN_AUDIO_URI)
-            runCatching { android.net.Uri.parse(openAudioUri) }.getOrNull()?.let { uri ->
+            runCatching { openAudioUri.toUri() }.getOrNull()?.let { uri ->
                 viewModel.importLocalAudio(listOf(uri))
             }
         }
@@ -216,7 +274,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun configureBoundedCoilCache() {
+    internal fun configureBoundedCoilCache(maxMb: Int) {
+        val clamped = maxMb.coerceIn(25, 300)
+        if (configuredCoilMb == clamped) return
+        configuredCoilMb = clamped
         val loader = ImageLoader.Builder(applicationContext)
             .memoryCache {
                 MemoryCache.Builder(applicationContext)
@@ -226,10 +287,10 @@ class MainActivity : ComponentActivity() {
             .diskCache {
                 DiskCache.Builder()
                     .directory(applicationContext.cacheDir.resolve("coil_cache"))
-                    .maxSizeBytes(32L * 1024L * 1024L)
+                    .maxSizeBytes(clamped.toLong() * 1024L * 1024L)
                     .build()
             }
-            .crossfade(true)
+            .crossfade(false)
             .build()
         Coil.setImageLoader(loader)
     }
@@ -244,8 +305,12 @@ private class VolnaUiBridge(
     var appStrings by mutableStateOf(initialStrings)
     var navItems by mutableStateOf<List<NavTabItem>>(emptyList())
     var animDuration by mutableIntStateOf(280)
+    var isLandscapeTablet by mutableStateOf(false)
+    var supportsSplitPlayer by mutableStateOf(false)
+    var showDockedSplitPlayer by mutableStateOf(false)
+    var isSplitPlayerVisible by mutableStateOf(true)
     var hasMiniPlayer by mutableStateOf(false)
-    var hasBottomNav by mutableStateOf(false)
+    var hasBottomNav by mutableStateOf(true)
     var hasLiveBackdropBlur by mutableStateOf(false)
     var bottomOverlayPadding by mutableStateOf(98.dp)
     var currentRoute by mutableStateOf<String?>(null)
@@ -273,21 +338,31 @@ private class VolnaUiBridge(
     var isScanningFolders by mutableStateOf(false)
     var offlineStorageBytes by mutableLongStateOf(0L)
     var playbackState by mutableStateOf(PlaybackUiState())
+    var listPlaybackState by mutableStateOf(PlaybackUiState())
     var eqState by mutableStateOf(AudioEffectsState())
+    var savedDeviceProfiles by mutableStateOf<Map<String, DeviceEqProfile>>(emptyMap())
     var authState by mutableStateOf(SpotifyAuthState())
     var bluetoothInfo by mutableStateOf(BluetoothAudioDeviceInfo())
     var wrappedSummary by mutableStateOf(VolnaWrappedSummary())
+    var audioCapabilities by mutableStateOf(AudioCapabilitiesReport())
+    var totalPlays by mutableIntStateOf(0)
+    var topFormat by mutableStateOf("FLAC")
 
     var isPlayerExpanded by mutableStateOf(false)
+    var playerOpenWithLyrics by mutableStateOf(false)
     var showQueueSheet by mutableStateOf(false)
-    var showAccountSheet by mutableStateOf(false)
     var showEqualizerSheet by mutableStateOf(false)
     var showSleepTimerSheet by mutableStateOf(false)
     var showInsightsSheet by mutableStateOf(false)
     var showBookmarksSheet by mutableStateOf(false)
     var showWrappedSheet by mutableStateOf(false)
+    var showVersionDialog by mutableStateOf(false)
+    var showOnboarding by mutableStateOf(false)
+    var onboardingChecked by mutableStateOf(false)
+    var wrappedBannerDismissed by mutableStateOf(false)
     var activeTrackActionSheet by mutableStateOf<Track?>(null)
     var tracksForPlaylistAdd by mutableStateOf<List<Track>>(emptyList())
+    var tracksForBatchEditor by mutableStateOf<List<Track>>(emptyList())
     var trackForInfoDialog by mutableStateOf<Track?>(null)
     var trackForEditor by mutableStateOf<Track?>(null)
     var requestedLibraryTab by mutableStateOf<LibraryTabMode?>(null)
@@ -295,11 +370,21 @@ private class VolnaUiBridge(
     var homeTapTick by mutableIntStateOf(0)
     var searchTapTick by mutableIntStateOf(0)
     var libraryTapTick by mutableIntStateOf(0)
+    var activeTabIndex by mutableIntStateOf(0)
+    var tabDirection by mutableIntStateOf(1)
 
     var miniLeft by mutableFloatStateOf(0f)
     var miniTop by mutableFloatStateOf(0f)
     var miniRight by mutableFloatStateOf(0f)
     var miniBottom by mutableFloatStateOf(0f)
+    var lastMiniLeft by mutableFloatStateOf(0f)
+    var lastMiniTop by mutableFloatStateOf(0f)
+    var lastMiniRight by mutableFloatStateOf(0f)
+    var lastMiniBottom by mutableFloatStateOf(0f)
+    var navLeft by mutableFloatStateOf(0f)
+    var navTop by mutableFloatStateOf(0f)
+    var navRight by mutableFloatStateOf(0f)
+    var navBottom by mutableFloatStateOf(0f)
 
     fun tapTickFor(kind: NavTabKind): Int = when (kind) {
         NavTabKind.HOME -> homeTapTick
@@ -315,10 +400,19 @@ private fun VolnaAppRoot(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val strings = rememberAppStrings()
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
-    val bridge = remember { VolnaUiBridge(settingsState, strings) }
+    val bridge = remember {
+        VolnaUiBridge(settingsState, strings).apply {
+            activeTabIndex = when (settingsState.defaultStartTab) {
+                "search" -> 1
+                "library" -> 2
+                else -> 0
+            }
+        }
+    }
 
     val homeFilter by viewModel.homeFilter.collectAsStateWithLifecycle()
     val homeTracks by viewModel.filteredHomeTracks.collectAsStateWithLifecycle()
@@ -344,15 +438,64 @@ private fun VolnaAppRoot(
     val offlineStorageBytes by viewModel.offlineStorageBytes.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val eqState by viewModel.audioEffectsState.collectAsStateWithLifecycle()
+    val savedDeviceProfiles by viewModel.savedDeviceProfiles.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val bluetoothInfo by viewModel.bluetoothDeviceInfo.collectAsStateWithLifecycle()
-    val audioMeter by viewModel.audioMeter.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
+    val audioCapabilities by viewModel.audioCapabilities.collectAsStateWithLifecycle()
+    val hasLoadedSettings by viewModel.hasLoadedSettings.collectAsStateWithLifecycle()
+
+    LaunchedEffect(hasLoadedSettings, settingsState.hasCompletedOnboarding) {
+        if (hasLoadedSettings && !bridge.onboardingChecked) {
+            bridge.onboardingChecked = true
+            if (!settingsState.hasCompletedOnboarding) {
+                bridge.showOnboarding = true
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         viewModel.connectMediaController()
         onDispose { viewModel.disconnectMediaController() }
+    }
+
+    DisposableEffect(settingsState.shakeToSkipEnabled, playbackState.isPlaying, settingsState.hapticsEnabled) {
+        if (!settingsState.shakeToSkipEnabled || !playbackState.isPlaying) {
+            onDispose { }
+        } else {
+            val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val accel = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (sensorManager == null || accel == null) {
+                onDispose { }
+            } else {
+                var lastShakeAt = 0L
+                val listener = object : SensorEventListener {
+                    override fun onSensorChanged(event: SensorEvent) {
+                        val gX = event.values[0] / SensorManager.GRAVITY_EARTH
+                        val gY = event.values[1] / SensorManager.GRAVITY_EARTH
+                        val gZ = event.values[2] / SensorManager.GRAVITY_EARTH
+                        val gForce = sqrt(gX * gX + gY * gY + gZ * gZ)
+                        if (gForce > 2.35f) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastShakeAt > 1400L) {
+                                lastShakeAt = now
+                                if (settingsState.hapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                viewModel.skipNext()
+                            }
+                        }
+                    }
+
+                    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+                }
+                sensorManager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+                onDispose {
+                    sensorManager.unregisterListener(listener)
+                }
+            }
+        }
     }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
@@ -366,6 +509,7 @@ private fun VolnaAppRoot(
     }
 
     LaunchedEffect(Unit) {
+        viewModel.refreshAudioCapabilities()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -442,6 +586,14 @@ private fun VolnaAppRoot(
         }
     }
 
+    val startDestinationRoute: Any = remember {
+        when (settingsState.defaultStartTab) {
+            "search" -> SearchRoute
+            "library" -> LibraryRoute
+            else -> HomeRoute
+        }
+    }
+
     val navItems = remember(strings) {
         listOf(
             NavTabItem(
@@ -449,21 +601,24 @@ private fun VolnaAppRoot(
                 qualifiedName = HomeRoute::class.qualifiedName.orEmpty(),
                 label = strings.navHome,
                 kind = NavTabKind.HOME,
-                testTag = "nav_home"
+                testTag = "nav_home",
+                tabIndex = 0
             ),
             NavTabItem(
                 routeObj = SearchRoute,
                 qualifiedName = SearchRoute::class.qualifiedName.orEmpty(),
                 label = strings.navSearch,
                 kind = NavTabKind.SEARCH,
-                testTag = "nav_search"
+                testTag = "nav_search",
+                tabIndex = 1
             ),
             NavTabItem(
                 routeObj = LibraryRoute,
                 qualifiedName = LibraryRoute::class.qualifiedName.orEmpty(),
                 label = strings.navLibrary,
                 kind = NavTabKind.LIBRARY,
-                testTag = "nav_library"
+                testTag = "nav_library",
+                tabIndex = 2
             )
         )
     }
@@ -472,15 +627,42 @@ private fun VolnaAppRoot(
     val currentRoute = backStackEntry?.destination?.route
     val isSubScreenRoute = currentRoute != null && (
         currentRoute == SettingsRoute::class.qualifiedName ||
+            currentRoute == ProfileRoute::class.qualifiedName ||
             currentRoute.startsWith(PlaylistDetailRoute::class.qualifiedName.orEmpty()) ||
             currentRoute.startsWith(CollectionRoute::class.qualifiedName.orEmpty())
         )
+    val routeTabIdx = when (currentRoute) {
+        HomeRoute::class.qualifiedName -> 0
+        SearchRoute::class.qualifiedName -> 1
+        LibraryRoute::class.qualifiedName -> 2
+        else -> null
+    }
+    LaunchedEffect(routeTabIdx) {
+        if (routeTabIdx != null && routeTabIdx != bridge.activeTabIndex) {
+            bridge.tabDirection = if (routeTabIdx > bridge.activeTabIndex) 1 else -1
+            bridge.activeTabIndex = routeTabIdx
+        }
+    }
 
     fun navigateToTab(routeObj: Any) {
-        when (routeObj) {
-            is HomeRoute -> bridge.homeTapTick += 1
-            is SearchRoute -> bridge.searchTapTick += 1
-            is LibraryRoute -> bridge.libraryTapTick += 1
+        val targetIdx = when (routeObj) {
+            is HomeRoute -> {
+                bridge.homeTapTick += 1
+                0
+            }
+            is SearchRoute -> {
+                bridge.searchTapTick += 1
+                1
+            }
+            is LibraryRoute -> {
+                bridge.libraryTapTick += 1
+                2
+            }
+            else -> bridge.activeTabIndex
+        }
+        if (targetIdx != bridge.activeTabIndex) {
+            bridge.tabDirection = if (targetIdx > bridge.activeTabIndex) 1 else -1
+            bridge.activeTabIndex = targetIdx
         }
         navController.navigate(routeObj) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -493,6 +675,7 @@ private fun VolnaAppRoot(
 
     fun openSettingsScreen() {
         viewModel.refreshOfflineStorageSize()
+        viewModel.refreshAudioCapabilities()
         navController.navigate(SettingsRoute) {
             launchSingleTop = true
         }
@@ -524,15 +707,191 @@ private fun VolnaAppRoot(
             ?.key ?: "FLAC"
     }
 
+    val playerActions = remember {
+        PlayerOverlayActions(
+            onBluetoothChipClick = { handleBluetoothChipClick() },
+            onCollapse = {
+                bridge.isPlayerExpanded = false
+                bridge.playerOpenWithLyrics = false
+            },
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onSeekTo = viewModel::seekTo,
+            onSkipNext = viewModel::skipNext,
+            onSkipPrevious = viewModel::skipPrevious,
+            onToggleShuffle = viewModel::toggleShuffle,
+            onCycleRepeat = viewModel::cycleRepeatMode,
+            onCycleSpeed = viewModel::cyclePlaybackSpeed,
+            onToggleLike = viewModel::toggleLike,
+            onToggleAbLoop = viewModel::toggleAbLoopPoint,
+            onClearAbLoop = viewModel::clearAbLoop,
+            onSaveLyrics = viewModel::updateTrackLyrics,
+            onOpenQueue = { bridge.showQueueSheet = true },
+            onOpenEqualizer = { bridge.showEqualizerSheet = true },
+            onOpenSleepTimer = { bridge.showSleepTimerSheet = true },
+            onOpenTrackActions = { bridge.activeTrackActionSheet = it }
+        )
+    }
+
+    val settingsActions = remember {
+        SettingsActions(
+            music = MusicSettingsActions(
+                onToggleAutoScan = viewModel::setAutoScanEnabled,
+                onAddWatchedFolder = { folderPickerLauncher.launch(null) },
+                onRescanFolders = { viewModel.rescanWatchedFolders(showMessageIfZero = true) },
+                onRescanAllLrc = viewModel::rescanAllLrcAndMetadata,
+                onRebuildDb = viewModel::rebuildDatabaseIndex,
+                onRemoveWatchedFolder = viewModel::removeWatchedFolder,
+                onAddExcludedHint = viewModel::addExcludedFolderHint,
+                onRemoveExcludedHint = viewModel::removeExcludedFolderHint,
+                onToggleHideShortTracks = viewModel::setHideShortTracksEnabled,
+                onSelectMinTrackDurationSec = viewModel::setMinTrackDurationSec,
+                onSelectMinTracksPerAlbum = viewModel::setMinTracksPerAlbum,
+                onSelectCoverCacheLimitMb = viewModel::setCoverCacheLimitMb,
+                onToggleAutoScanLrc = viewModel::setAutoScanLrcEnabled,
+                onToggleHideBundledDemoTracks = viewModel::setHideBundledDemoTracks,
+                onPurgeBundledDemoTracks = viewModel::purgeBundledDemoTracks
+            ),
+            appearance = AppearanceSettingsActions(
+                onSelectTheme = viewModel::setDarkThemePref,
+                onToggleDynamicColor = viewModel::setDynamicColorPref,
+                onSelectAccentPalette = viewModel::setAccentPalettePreset,
+                onSelectLanguage = viewModel::setLanguagePref,
+                onCoverSizeChange = viewModel::setPlayerCoverSizeDp,
+                onToggleBlurEnabled = viewModel::setBlurEnabled,
+                onBlurRadiusChange = viewModel::setBlurRadiusDp,
+                onGlassOpacityChange = viewModel::setGlassOpacity,
+                onSelectWidgetBgPreset = viewModel::setWidgetBgPreset,
+                onWidgetOpacityChange = viewModel::setWidgetOpacity,
+                onSelectAnimationsLevel = viewModel::setAnimationsLevel,
+                onSelectNavTransitionStyle = viewModel::setNavTransitionStyle,
+                onSelectPlayerArtworkStyle = viewModel::setPlayerArtworkStyle,
+                onSelectLyricsFontSizeScale = viewModel::setLyricsFontSizeScale,
+                onToggleLyricsCentered = viewModel::setLyricsCentered,
+                onToggleShowMiniPlayerProgress = viewModel::setShowMiniPlayerProgress,
+                onToggleMiniLuminousGlow = viewModel::setMiniPlayerLuminousGlow,
+                onToggleAdaptivePalette = viewModel::setAdaptivePaletteEnabled,
+                onToggleFrostedPlayerBackdrop = viewModel::setFrostedPlayerBackdrop,
+                onToggleSmoothCorners = viewModel::setSmoothCornersEnabled,
+                onToggleShowScrollbar = viewModel::setShowScrollbar,
+                onToggleShowPlayerFileInfo = viewModel::setShowPlayerFileInfo,
+                onSelectCollageTemplate = viewModel::setCollageTemplate,
+                onToggleAutoSwitchCollage = viewModel::setAutoSwitchCollage,
+                onSelectNavBarStyle = viewModel::setNavBarStyle,
+                onToggleNavBarCompact = viewModel::setNavBarCompact,
+                onNavBarCornerRadiusChange = viewModel::setNavBarCornerRadiusDp,
+                onToggleImmersiveLyricsMode = viewModel::setImmersiveLyricsMode,
+                onSelectDefaultStartTab = viewModel::setDefaultStartTab,
+                onToggleLibraryGridFolders = viewModel::setLibraryGridFolders
+            ),
+            playback = PlaybackSettingsActions(
+                onSelectAudioQuality = viewModel::setAudioQuality,
+                onSelectCrossfadeSec = viewModel::setCrossfadeSec,
+                onSelectCrossfadeCurve = viewModel::setCrossfadeCurve,
+                onToggleSleepTimerFadeOut = viewModel::setSleepTimerFadeOut,
+                onSelectSkipStepSec = viewModel::setSkipStepSec,
+                onSelectDefaultPlaybackSpeed = viewModel::setDefaultPlaybackSpeed,
+                onToggleKeepPlayingOnTaskRemove = viewModel::setKeepPlayingOnTaskRemove,
+                onTogglePersistShuffle = viewModel::setPersistShuffleEnabled,
+                onToggleShowQueueHistory = viewModel::setShowQueueHistory,
+                onToggleOfflineOnly = viewModel::setOfflineOnlyMode,
+                onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
+                onToggleNormalizeVolume = viewModel::setNormalizeVolumeEnabled,
+                onToggleResumeOnHeadphonesReconnect = viewModel::setResumeOnHeadphonesReconnect
+            ),
+            behavior = BehaviorSettingsActions(
+                onToggleMiniPlayerGestures = viewModel::setMiniPlayerGesturesEnabled,
+                onToggleBackGestureFolders = viewModel::setBackGestureNavigatesFolders,
+                onToggleTapBgDismissPlayer = viewModel::setTapBackgroundDismissesPlayer,
+                onToggleHaptics = viewModel::setHapticsEnabled,
+                onToggleAutoPlayBt = viewModel::setAutoPlayOnBluetooth,
+                onToggleDrivingMode = viewModel::setDrivingModeEnabled,
+                onToggleKeepScreenOn = viewModel::setKeepScreenOnInPlayer,
+                onToggleShakeToSkip = viewModel::setShakeToSkipEnabled,
+                onToggleSwipeCoverToSkip = viewModel::setSwipeCoverToSkipEnabled
+            ),
+            system = SystemSettingsActions(
+                onOpenEqualizerSheet = { bridge.showEqualizerSheet = true },
+                onResetDsp = viewModel::resetDspToFlat,
+                onRefreshCapabilities = viewModel::refreshAudioCapabilities,
+                onClearCache = viewModel::clearDownloadedCache,
+                onClearSearchHistory = viewModel::clearSearchHistory,
+                onExportBackup = { backupExportLauncher.launch("volna_backup.json") },
+                onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "*/*")) },
+                onConnectSpotify = viewModel::startSpotifyLogin,
+                onSyncSpotify = viewModel::syncSpotifyLibrary,
+                onDisconnectSpotify = viewModel::disconnectSpotify,
+                onSaveCustomSpotifyClientId = viewModel::setCustomSpotifyClientId,
+                onOpenWelcomeScreen = { bridge.showOnboarding = true }
+            )
+        )
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
-        val hasMiniPlayer = playbackState.currentTrack != null && !bridge.isPlayerExpanded
-        val hasBottomNav = !useRail && !isSubScreenRoute
+        val isLandscapeTablet = maxWidth >= 700.dp && maxWidth > maxHeight
+        val supportsSplitPlayer = maxWidth >= 840.dp && maxWidth > maxHeight
+        val showDockedSplitPlayer = supportsSplitPlayer &&
+            bridge.isSplitPlayerVisible &&
+            playbackState.currentTrack != null &&
+            !isSubScreenRoute &&
+            !bridge.isPlayerExpanded
+        val hasMiniPlayer = playbackState.currentTrack != null &&
+            !bridge.isPlayerExpanded &&
+            !showDockedSplitPlayer
+        val hasBottomNav = !isSubScreenRoute && !bridge.isPlayerExpanded
         val hasLiveBackdropBlur = settingsState.blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+        val listPlaybackState = remember(
+            playbackState.currentTrack?.id,
+            playbackState.currentTrack?.isLiked,
+            playbackState.currentTrack?.downloadStatus,
+            playbackState.currentTrack?.artworkUrl,
+            playbackState.currentTrack?.title,
+            playbackState.currentTrack?.artist,
+            playbackState.isPlaying,
+            playbackState.shuffleEnabled,
+            playbackState.repeatMode,
+            playbackState.playbackSpeed,
+            playbackState.abLoopStartMs,
+            playbackState.abLoopEndMs
+        ) {
+            playbackState.copy(positionMs = 0L)
+        }
+
+        LaunchedEffect(playbackState.currentTrack == null) {
+            if (playbackState.currentTrack == null) {
+                bridge.lastMiniLeft = 0f
+                bridge.lastMiniTop = 0f
+                bridge.lastMiniRight = 0f
+                bridge.lastMiniBottom = 0f
+            }
+        }
+        LaunchedEffect(hasBottomNav) {
+            if (!hasBottomNav) {
+                bridge.navLeft = 0f
+                bridge.navTop = 0f
+                bridge.navRight = 0f
+                bridge.navBottom = 0f
+            }
+        }
+
         val bottomOverlayPadding = when {
-            hasBottomNav && hasMiniPlayer -> 182.dp
-            hasBottomNav -> 98.dp
-            hasMiniPlayer -> 96.dp
+            isLandscapeTablet -> {
+                if (hasBottomNav || hasMiniPlayer) {
+                    if (settingsState.navBarCompact) 74.dp else 86.dp
+                } else {
+                    24.dp
+                }
+            }
+            hasBottomNav && hasMiniPlayer -> {
+                val navH = if (settingsState.navBarStyle == "pill") {
+                    if (settingsState.navBarCompact) 66.dp else 78.dp
+                } else {
+                    if (settingsState.navBarCompact) 74.dp else 92.dp
+                }
+                navH + 84.dp
+            }
+            hasBottomNav -> if (settingsState.navBarCompact) 68.dp else 84.dp
+            hasMiniPlayer -> 92.dp
             else -> 24.dp
         }
 
@@ -541,6 +900,9 @@ private fun VolnaAppRoot(
             bridge.appStrings = strings
             bridge.navItems = navItems
             bridge.animDuration = animDuration
+            bridge.isLandscapeTablet = isLandscapeTablet
+            bridge.supportsSplitPlayer = supportsSplitPlayer
+            bridge.showDockedSplitPlayer = showDockedSplitPlayer
             bridge.hasMiniPlayer = hasMiniPlayer
             bridge.hasBottomNav = hasBottomNav
             bridge.hasLiveBackdropBlur = hasLiveBackdropBlur
@@ -569,10 +931,15 @@ private fun VolnaAppRoot(
             bridge.isScanningFolders = isScanningFolders
             bridge.offlineStorageBytes = offlineStorageBytes
             bridge.playbackState = playbackState
+            bridge.listPlaybackState = listPlaybackState
             bridge.eqState = eqState
+            bridge.savedDeviceProfiles = savedDeviceProfiles
             bridge.authState = authState
             bridge.bluetoothInfo = bluetoothInfo
             bridge.wrappedSummary = wrappedSummary
+            bridge.audioCapabilities = audioCapabilities
+            bridge.totalPlays = totalPlays
+            bridge.topFormat = topFormat
         }
 
         var backdropHost by remember { mutableStateOf<VolnaBackdropHostLayout?>(null) }
@@ -598,226 +965,367 @@ private fun VolnaAppRoot(
             )
         }
 
+        val anyOverlayOrSheetOpen = bridge.isPlayerExpanded ||
+            bridge.showOnboarding ||
+            bridge.showWrappedSheet ||
+            bridge.showQueueSheet ||
+            bridge.showEqualizerSheet ||
+            bridge.showSleepTimerSheet ||
+            bridge.showInsightsSheet ||
+            bridge.showBookmarksSheet ||
+            bridge.showVersionDialog ||
+            bridge.activeTrackActionSheet != null ||
+            bridge.tracksForPlaylistAdd.isNotEmpty() ||
+            bridge.tracksForBatchEditor.isNotEmpty() ||
+            bridge.trackForInfoDialog != null ||
+            bridge.trackForEditor != null
+
+        val overlayBlurFraction by animateFloatAsState(
+            targetValue = if (anyOverlayOrSheetOpen && hasLiveBackdropBlur) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (settingsState.animationsLevel == "minimal") 110 else 280
+            ),
+            label = "overlayBackdropBlur"
+        )
+
+        LaunchedEffect(backdropHost, overlayBlurFraction, settingsState.blurRadiusDp) {
+            backdropHost?.setBackgroundBlurFraction(
+                fraction = overlayBlurFraction,
+                maxRadiusDp = settingsState.blurRadiusDp.coerceIn(10f, 26f)
+            )
+        }
+
+        LaunchedEffect(
+            backdropHost,
+            hasBottomNav,
+            hasLiveBackdropBlur,
+            settingsState.blurRadiusDp,
+            settingsState.navBarCornerRadiusDp,
+            settingsState.navBarStyle,
+            bridge.navLeft,
+            bridge.navTop,
+            bridge.navRight,
+            bridge.navBottom
+        ) {
+            backdropHost?.updateNavBarBlurSpec(
+                enabled = hasBottomNav && hasLiveBackdropBlur,
+                radiusPx = with(density) { settingsState.blurRadiusDp.coerceIn(10f, 30f).dp.toPx() },
+                cornerRadiusPx = with(density) { settingsState.navBarCornerRadiusDp.coerceIn(12f, 34f).dp.toPx() },
+                windowLeft = bridge.navLeft,
+                windowTop = bridge.navTop,
+                windowRight = bridge.navRight,
+                windowBottom = bridge.navBottom
+            )
+        }
+
         CompositionLocalProvider(
             LocalHapticsEnabled provides settingsState.hapticsEnabled,
             LocalBottomOverlayPadding provides bottomOverlayPadding
         ) {
             val parentContext = rememberCompositionContext()
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (useRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                    ) {
-                        navItems.forEach { item ->
-                            val selected = currentRoute == item.qualifiedName
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateToTab(item.routeObj) },
-                                icon = {
-                                    AnimatedBottomNavIcon(
-                                        kind = item.kind,
-                                        selected = selected,
-                                        tapTick = bridge.tapTickFor(item.kind),
-                                        tint = LocalContentColor.current,
-                                        animationsLevel = settingsState.animationsLevel
-                                    )
-                                },
-                                label = { Text(item.label) },
-                                modifier = Modifier.testTag(item.testTag)
-                            )
-                        }
-                    }
-                }
-
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    AndroidView(
-                        factory = { ctx ->
-                            VolnaBackdropHostLayout(ctx).also { host ->
-                                backdropHost = host
-                                host.contentComposeView.setParentCompositionContext(parentContext)
-                                host.contentComposeView.setContent {
-                                    CompositionLocalProvider(
-                                        LocalAppStrings provides bridge.appStrings,
-                                        LocalHapticsEnabled provides bridge.settingsState.hapticsEnabled,
-                                        LocalBottomOverlayPadding provides bridge.bottomOverlayPadding
-                                    ) {
-                                        val s = bridge.appStrings
-                                        val dur = bridge.animDuration
-                                        val animLv = bridge.settingsState.animationsLevel
-                                        Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    factory = { ctx ->
+                        VolnaBackdropHostLayout(ctx).also { host ->
+                            backdropHost = host
+                            host.contentComposeView.setParentCompositionContext(parentContext)
+                            host.contentComposeView.setContent {
+                                CompositionLocalProvider(
+                                    LocalAppStrings provides bridge.appStrings,
+                                    LocalHapticsEnabled provides bridge.settingsState.hapticsEnabled,
+                                    LocalBottomOverlayPadding provides bridge.bottomOverlayPadding
+                                ) {
+                                    val s = bridge.appStrings
+                                    val dur = bridge.animDuration
+                                    val animLv = bridge.settingsState.animationsLevel
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        ) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopCenter)
-                                                    .widthIn(max = 920.dp)
+                                                    .widthIn(max = if (bridge.showDockedSplitPlayer) 860.dp else 980.dp)
                                                     .fillMaxSize()
                                             ) {
                                                 NavHost(
                                                     navController = navController,
-                                                    startDestination = HomeRoute,
+                                                    startDestination = startDestinationRoute,
                                                     enterTransition = {
-                                                        if (animLv == "minimal") {
-                                                            fadeIn(tween(dur))
-                                                        } else {
-                                                            fadeIn(tween(dur)) + scaleIn(
-                                                                initialScale = 0.96f,
-                                                                animationSpec = tween(dur)
-                                                            )
+                                                        val transStyle = bridge.settingsState.navTransitionStyle
+                                                        val tabSign = computeDirectionalSlideSign(
+                                                            tabIndexForRoute(initialState.destination.route),
+                                                            tabIndexForRoute(targetState.destination.route)
+                                                        )
+                                                        when {
+                                                            animLv == "minimal" || transStyle == "fade" -> fadeIn(tween(dur))
+                                                            tabSign != null && transStyle == "scale" -> {
+                                                                fadeIn(tween(dur)) + scaleIn(
+                                                                    initialScale = 0.94f,
+                                                                    animationSpec = tween(dur, easing = FastOutSlowInEasing)
+                                                                )
+                                                            }
+                                                            tabSign != null -> {
+                                                                slideInHorizontally(
+                                                                    tween(dur, easing = FastOutSlowInEasing)
+                                                                ) { (it * 0.45f).roundToInt() * tabSign } +
+                                                                    fadeIn(tween((dur * 0.85f).toInt()))
+                                                            }
+                                                            else -> {
+                                                                slideInHorizontally(
+                                                                    tween(dur, easing = FastOutSlowInEasing)
+                                                                ) { it / 3 } + fadeIn(tween(dur))
+                                                            }
                                                         }
                                                     },
                                                     exitTransition = {
-                                                        fadeOut(tween((dur * 0.7f).toInt()))
+                                                        val transStyle = bridge.settingsState.navTransitionStyle
+                                                        val outDur = (dur * 0.85f).toInt()
+                                                        val tabSign = computeDirectionalSlideSign(
+                                                            tabIndexForRoute(initialState.destination.route),
+                                                            tabIndexForRoute(targetState.destination.route)
+                                                        )
+                                                        when {
+                                                            animLv == "minimal" || transStyle == "fade" || (tabSign != null && transStyle == "scale") ->
+                                                                fadeOut(tween(outDur))
+                                                            tabSign != null -> {
+                                                                slideOutHorizontally(
+                                                                    tween(outDur, easing = FastOutSlowInEasing)
+                                                                ) { -(it * 0.35f).roundToInt() * tabSign } +
+                                                                    fadeOut(tween((outDur * 0.90f).toInt()))
+                                                            }
+                                                            else -> {
+                                                                slideOutHorizontally(
+                                                                    tween(outDur, easing = FastOutSlowInEasing)
+                                                                ) { -it / 4 } + fadeOut(tween(outDur))
+                                                            }
+                                                        }
                                                     },
                                                     popEnterTransition = {
-                                                        if (animLv == "minimal") {
-                                                            fadeIn(tween(dur))
-                                                        } else {
-                                                            fadeIn(tween(dur)) + scaleIn(
-                                                                initialScale = 0.97f,
-                                                                animationSpec = tween(dur)
-                                                            )
+                                                        val transStyle = bridge.settingsState.navTransitionStyle
+                                                        val tabSign = computeDirectionalSlideSign(
+                                                            tabIndexForRoute(initialState.destination.route),
+                                                            tabIndexForRoute(targetState.destination.route)
+                                                        )
+                                                        when {
+                                                            animLv == "minimal" || transStyle == "fade" -> fadeIn(tween(dur))
+                                                            tabSign != null && transStyle == "scale" -> {
+                                                                fadeIn(tween(dur)) + scaleIn(
+                                                                    initialScale = 0.95f,
+                                                                    animationSpec = tween(dur, easing = FastOutSlowInEasing)
+                                                                )
+                                                            }
+                                                            tabSign != null -> {
+                                                                slideInHorizontally(
+                                                                    tween(dur, easing = FastOutSlowInEasing)
+                                                                ) { (it * 0.45f).roundToInt() * tabSign } +
+                                                                    fadeIn(tween((dur * 0.85f).toInt()))
+                                                            }
+                                                            else -> {
+                                                                slideInHorizontally(
+                                                                    tween(dur, easing = FastOutSlowInEasing)
+                                                                ) { -it / 4 } + fadeIn(tween(dur))
+                                                            }
                                                         }
                                                     },
                                                     popExitTransition = {
-                                                        fadeOut(tween((dur * 0.7f).toInt()))
+                                                        val transStyle = bridge.settingsState.navTransitionStyle
+                                                        val outDur = (dur * 0.85f).toInt()
+                                                        val tabSign = computeDirectionalSlideSign(
+                                                            tabIndexForRoute(initialState.destination.route),
+                                                            tabIndexForRoute(targetState.destination.route)
+                                                        )
+                                                        when {
+                                                            animLv == "minimal" || transStyle == "fade" || (tabSign != null && transStyle == "scale") ->
+                                                                fadeOut(tween(outDur))
+                                                            tabSign != null -> {
+                                                                slideOutHorizontally(
+                                                                    tween(outDur, easing = FastOutSlowInEasing)
+                                                                ) { -(it * 0.35f).roundToInt() * tabSign } +
+                                                                    fadeOut(tween((outDur * 0.90f).toInt()))
+                                                            }
+                                                            else -> {
+                                                                slideOutHorizontally(
+                                                                    tween(outDur, easing = FastOutSlowInEasing)
+                                                                ) { it / 3 } + fadeOut(tween(outDur))
+                                                            }
+                                                        }
                                                     },
                                                     modifier = Modifier
                                                         .fillMaxSize()
                                                         .statusBarsPadding()
                                                 ) {
                                                     composable<HomeRoute> {
-                                                        HomeScreen(
-                                                            tracks = bridge.homeTracks,
-                                                            downloadedTracks = bridge.downloadedTracks,
-                                                            likedTracks = bridge.likedTracks,
-                                                            recentTracks = bridge.recentTracks,
-                                                            mostPlayedTracks = bridge.mostPlayedTracks,
-                                                            playlists = bridge.playlists,
-                                                            selectedFilter = bridge.homeFilter,
-                                                            playbackState = bridge.playbackState,
-                                                            authState = bridge.authState,
-                                                            offlineOnlyMode = bridge.settingsState.offlineOnlyMode,
-                                                            blurEnabled = bridge.settingsState.blurEnabled,
-                                                            bluetoothInfo = bridge.bluetoothInfo,
-                                                            onBluetoothChipClick = { handleBluetoothChipClick() },
-                                                            onSelectFilter = viewModel::setHomeFilter,
-                                                            onPlayTrack = viewModel::playTrack,
-                                                            onOpenPlaylist = { openPlaylistFullScreen(it.id) },
-                                                            onOpenSmartMix = { mixType ->
-                                                                val mixTitle = when (mixType) {
-                                                                    SmartMixType.RECENTLY_ADDED -> s.smartMixRecentAdded
-                                                                    SmartMixType.FORGOTTEN_GEMS -> s.smartMixForgottenGems
-                                                                    SmartMixType.HIRES_LOSSLESS -> s.smartMixLossless
-                                                                    SmartMixType.LIKED_FAVORITES -> s.likedFullTitle
-                                                                    SmartMixType.NIGHT_CHILL -> s.smartMixNightChill
-                                                                }
-                                                                openCollectionFullScreen(
-                                                                    "smart_mix",
-                                                                    mixType.name,
-                                                                    mixTitle,
-                                                                    s.sectionQuickMixes
-                                                                )
-                                                            },
-                                                            onOpenLikedCollection = {
-                                                                bridge.requestedLibraryTab = LibraryTabMode.LIKED
-                                                                navigateToTab(LibraryRoute)
-                                                            },
-                                                            onShuffleAll = { viewModel.playPlaylist(bridge.allTracks, shuffled = true) },
-                                                            onPlayOfflineCollection = viewModel::playOfflineCollection,
-                                                            onLikeTrack = viewModel::toggleLike,
-                                                            onDownloadTrack = viewModel::toggleOfflineDownload,
-                                                            onOpenTrackActions = { bridge.activeTrackActionSheet = it },
-                                                            onImportAudioClick = { audioPickerLauncher.launch(supportedAudioMimes) },
-                                                            onOpenEqualizer = { bridge.showEqualizerSheet = true },
-                                                            onOpenInsights = { bridge.showInsightsSheet = true },
-                                                            onOpenSettings = { openSettingsScreen() },
-                                                            onOpenAccountMenu = { bridge.showAccountSheet = true },
-                                                            wrappedSummary = bridge.wrappedSummary,
-                                                            onOpenWrapped = { bridge.showWrappedSheet = true }
-                                                        )
+                                                        TabPerspectiveTurnContainer(
+                                                            tabIndex = 0,
+                                                            activeTabIndex = bridge.activeTabIndex,
+                                                            tabDirection = bridge.tabDirection,
+                                                            transitionStyle = bridge.settingsState.navTransitionStyle,
+                                                            animationsLevel = animLv
+                                                        ) {
+                                                            HomeScreen(
+                                                                tracks = bridge.homeTracks,
+                                                                downloadedTracks = bridge.downloadedTracks,
+                                                                likedTracks = bridge.likedTracks,
+                                                                recentTracks = bridge.recentTracks,
+                                                                mostPlayedTracks = bridge.mostPlayedTracks,
+                                                                playlists = bridge.playlists,
+                                                                selectedFilter = bridge.homeFilter,
+                                                                playbackState = bridge.listPlaybackState,
+                                                                authState = bridge.authState,
+                                                                offlineOnlyMode = bridge.settingsState.offlineOnlyMode,
+                                                                blurEnabled = bridge.settingsState.blurEnabled,
+                                                                bluetoothInfo = bridge.bluetoothInfo,
+                                                                onBluetoothChipClick = { handleBluetoothChipClick() },
+                                                                onSelectFilter = viewModel::setHomeFilter,
+                                                                onPlayTrack = viewModel::playTrack,
+                                                                onOpenPlaylist = { openPlaylistFullScreen(it.id) },
+                                                                onOpenSmartMix = { mixType ->
+                                                                    val mixTitle = when (mixType) {
+                                                                        SmartMixType.RECENTLY_ADDED -> s.smartMixRecentAdded
+                                                                        SmartMixType.FORGOTTEN_GEMS -> s.smartMixForgottenGems
+                                                                        SmartMixType.HIRES_LOSSLESS -> s.smartMixLossless
+                                                                        SmartMixType.LIKED_FAVORITES -> s.likedFullTitle
+                                                                        SmartMixType.NIGHT_CHILL -> s.smartMixNightChill
+                                                                    }
+                                                                    openCollectionFullScreen(
+                                                                        "smart_mix",
+                                                                        mixType.name,
+                                                                        mixTitle,
+                                                                        s.sectionQuickMixes
+                                                                    )
+                                                                },
+                                                                onOpenLikedCollection = {
+                                                                    bridge.requestedLibraryTab = LibraryTabMode.LIKED
+                                                                    navigateToTab(LibraryRoute)
+                                                                },
+                                                                onShuffleAll = { viewModel.playPlaylist(bridge.allTracks, shuffled = true) },
+                                                                onPlayOfflineCollection = viewModel::playOfflineCollection,
+                                                                onLikeTrack = viewModel::toggleLike,
+                                                                onDownloadTrack = viewModel::toggleOfflineDownload,
+                                                                onOpenTrackActions = { bridge.activeTrackActionSheet = it },
+                                                                onImportAudioClick = { audioPickerLauncher.launch(supportedAudioMimes) },
+                                                                onOpenEqualizer = { bridge.showEqualizerSheet = true },
+                                                                onOpenInsights = { bridge.showInsightsSheet = true },
+                                                                onOpenSettings = { openSettingsScreen() },
+                                                                onOpenAccountMenu = {
+                                                                    navController.navigate(ProfileRoute) {
+                                                                        launchSingleTop = true
+                                                                    }
+                                                                },
+                                                                onOpenVersionDialog = { bridge.showVersionDialog = true },
+                                                                collageTemplate = bridge.settingsState.collageTemplate,
+                                                                autoSwitchCollage = bridge.settingsState.autoSwitchCollage,
+                                                                smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled
+                                                            )
+                                                        }
                                                     }
 
                                                     composable<SearchRoute> {
-                                                        SearchScreen(
-                                                            query = bridge.searchQuery,
-                                                            selectedFilter = bridge.searchFilter,
-                                                            results = bridge.searchResults,
-                                                            recentSearches = bridge.recentSearches,
-                                                            genres = viewModel.genres,
-                                                            isSearchingSpotify = bridge.isSearchingSpotify,
-                                                            authState = bridge.authState,
-                                                            playbackState = bridge.playbackState,
-                                                            blurEnabled = bridge.settingsState.blurEnabled,
-                                                            onQueryChange = viewModel::setSearchQuery,
-                                                            onSelectFilter = viewModel::setSearchFilter,
-                                                            onPlayTrack = viewModel::playTrack,
-                                                            onLikeTrack = viewModel::toggleLike,
-                                                            onDownloadTrack = viewModel::toggleOfflineDownload,
-                                                            onOpenTrackActions = { bridge.activeTrackActionSheet = it }
-                                                        )
+                                                        TabPerspectiveTurnContainer(
+                                                            tabIndex = 1,
+                                                            activeTabIndex = bridge.activeTabIndex,
+                                                            tabDirection = bridge.tabDirection,
+                                                            transitionStyle = bridge.settingsState.navTransitionStyle,
+                                                            animationsLevel = animLv
+                                                        ) {
+                                                            SearchScreen(
+                                                                query = bridge.searchQuery,
+                                                                selectedFilter = bridge.searchFilter,
+                                                                results = bridge.searchResults,
+                                                                recentSearches = bridge.recentSearches,
+                                                                genres = viewModel.genres,
+                                                                isSearchingSpotify = bridge.isSearchingSpotify,
+                                                                authState = bridge.authState,
+                                                                playbackState = bridge.listPlaybackState,
+                                                                blurEnabled = bridge.settingsState.blurEnabled,
+                                                                onQueryChange = viewModel::setSearchQuery,
+                                                                onSelectFilter = viewModel::setSearchFilter,
+                                                                onPlayTrack = viewModel::playTrack,
+                                                                onLikeTrack = viewModel::toggleLike,
+                                                                onDownloadTrack = viewModel::toggleOfflineDownload,
+                                                                onOpenTrackActions = { bridge.activeTrackActionSheet = it }
+                                                            )
+                                                        }
                                                     }
 
                                                     composable<LibraryRoute> {
-                                                        LibraryScreen(
-                                                            playlists = bridge.playlists,
-                                                            allTracks = bridge.sortedAllTracks,
-                                                            likedTracks = bridge.sortedLikedTracks,
-                                                            downloadedTracks = bridge.sortedDownloadedTracks,
-                                                            albums = bridge.albumGroups,
-                                                            artists = bridge.artistGroups,
-                                                            folders = bridge.folderGroups,
-                                                            sortMode = bridge.settingsState.librarySortMode,
-                                                            authState = bridge.authState,
-                                                            isSyncingSpotify = bridge.isSyncingSpotify,
-                                                            playbackState = bridge.playbackState,
-                                                            requestedTab = bridge.requestedLibraryTab,
-                                                            onConsumedRequestedTab = { bridge.requestedLibraryTab = null },
-                                                            onSelectSortMode = viewModel::setLibrarySortMode,
-                                                            onImportAudioClick = { audioPickerLauncher.launch(supportedAudioMimes) },
-                                                            onImportFolderClick = { folderPickerLauncher.launch(null) },
-                                                            onCreatePlaylist = viewModel::createPlaylist,
-                                                            onDeletePlaylist = viewModel::deletePlaylist,
-                                                            onOpenPlaylist = { openPlaylistFullScreen(it.id) },
-                                                            onOpenAlbum = { album ->
-                                                                openCollectionFullScreen("album", album.title, album.title, album.artist)
-                                                            },
-                                                            onOpenArtist = { artist ->
-                                                                openCollectionFullScreen("artist", artist.name, artist.name, s.tabArtists)
-                                                            },
-                                                            onOpenFolder = { folder ->
-                                                                openCollectionFullScreen("folder", folder.name, folder.name, s.tabFolders)
-                                                            },
-                                                            onOpenInsights = { bridge.showInsightsSheet = true },
-                                                            onOpenAccountMenu = { bridge.showAccountSheet = true },
-                                                            onOpenSettings = { openSettingsScreen() },
-                                                            onSyncSpotify = viewModel::syncSpotifyLibrary,
-                                                            onPlayTrack = viewModel::playTrack,
-                                                            onLikeTrack = viewModel::toggleLike,
-                                                            onDownloadTrack = viewModel::toggleOfflineDownload,
-                                                            onOpenTrackActions = { bridge.activeTrackActionSheet = it },
-                                                            onBatchLike = { ids -> viewModel.likeTracksBatch(ids, liked = true) },
-                                                            onBatchAddToQueue = viewModel::addTracksToQueueBatch,
-                                                            onBatchAddToPlaylist = { selected -> bridge.tracksForPlaylistAdd = selected },
-                                                            onBatchDeleteTracks = viewModel::deleteTracksBatch
-                                                        )
+                                                        TabPerspectiveTurnContainer(
+                                                            tabIndex = 2,
+                                                            activeTabIndex = bridge.activeTabIndex,
+                                                            tabDirection = bridge.tabDirection,
+                                                            transitionStyle = bridge.settingsState.navTransitionStyle,
+                                                            animationsLevel = animLv
+                                                        ) {
+                                                            LibraryScreen(
+                                                                playlists = bridge.playlists,
+                                                                allTracks = bridge.sortedAllTracks,
+                                                                likedTracks = bridge.sortedLikedTracks,
+                                                                downloadedTracks = bridge.sortedDownloadedTracks,
+                                                                albums = bridge.albumGroups,
+                                                                artists = bridge.artistGroups,
+                                                                folders = bridge.folderGroups,
+                                                                sortMode = bridge.settingsState.librarySortMode,
+                                                                authState = bridge.authState,
+                                                                isSyncingSpotify = bridge.isSyncingSpotify,
+                                                                playbackState = bridge.listPlaybackState,
+                                                                requestedTab = bridge.requestedLibraryTab,
+                                                                onConsumedRequestedTab = { bridge.requestedLibraryTab = null },
+                                                                onSelectSortMode = viewModel::setLibrarySortMode,
+                                                                onImportAudioClick = { audioPickerLauncher.launch(supportedAudioMimes) },
+                                                                onImportFolderClick = { folderPickerLauncher.launch(null) },
+                                                                onCreatePlaylist = viewModel::createPlaylist,
+                                                                onDeletePlaylist = viewModel::deletePlaylist,
+                                                                onOpenPlaylist = { openPlaylistFullScreen(it.id) },
+                                                                onOpenAlbum = { album ->
+                                                                    openCollectionFullScreen("album", album.title, album.title, album.artist)
+                                                                },
+                                                                onOpenArtist = { artist ->
+                                                                    openCollectionFullScreen("artist", artist.name, artist.name, s.tabArtists)
+                                                                },
+                                                                onOpenFolder = { folder ->
+                                                                    openCollectionFullScreen("folder", folder.name, folder.name, s.tabFolders)
+                                                                },
+                                                                onOpenInsights = { bridge.showInsightsSheet = true },
+                                                                onOpenAccountMenu = {
+                                                                    navController.navigate(ProfileRoute) {
+                                                                        launchSingleTop = true
+                                                                    }
+                                                                },
+                                                                onOpenSettings = { openSettingsScreen() },
+                                                                onSyncSpotify = viewModel::syncSpotifyLibrary,
+                                                                onPlayTrack = viewModel::playTrack,
+                                                                onLikeTrack = viewModel::toggleLike,
+                                                                onDownloadTrack = viewModel::toggleOfflineDownload,
+                                                                onOpenTrackActions = { bridge.activeTrackActionSheet = it },
+                                                                onBatchLike = { ids -> viewModel.likeTracksBatch(ids, liked = true) },
+                                                                onBatchAddToQueue = viewModel::addTracksToQueueBatch,
+                                                                onBatchAddToPlaylist = { selected -> bridge.tracksForPlaylistAdd = selected },
+                                                                onBatchEditTags = { selected -> bridge.tracksForBatchEditor = selected },
+                                                                onBatchDeleteTracks = viewModel::deleteTracksBatch,
+                                                                libraryGridFolders = bridge.settingsState.libraryGridFolders,
+                                                                backGestureNavigatesFolders = bridge.settingsState.backGestureNavigatesFolders,
+                                                                smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled,
+                                                                showScrollbar = bridge.settingsState.showScrollbar
+                                                            )
+                                                        }
                                                     }
 
                                                     composable<PlaylistDetailRoute>(
                                                         enterTransition = {
-                                                            slideInHorizontally(tween(dur)) { it / 3 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
                                                         },
                                                         exitTransition = {
-                                                            slideOutHorizontally(tween(dur)) { it / 3 } + fadeOut(tween(dur))
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
                                                         },
                                                         popEnterTransition = {
-                                                            slideInHorizontally(tween(dur)) { -it / 4 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
                                                         },
                                                         popExitTransition = {
-                                                            slideOutHorizontally(tween(dur)) { it / 3 } + fadeOut(tween(dur))
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
                                                         }
                                                     ) { backStack ->
                                                         val route = backStack.toRoute<PlaylistDetailRoute>()
@@ -836,7 +1344,7 @@ private fun VolnaAppRoot(
                                                             playlist = playlist,
                                                             playlistTracks = playlistTracks,
                                                             allCatalogTracks = bridge.allTracks,
-                                                            playbackState = bridge.playbackState,
+                                                            playbackState = bridge.listPlaybackState,
                                                             blurEnabled = bridge.settingsState.blurEnabled,
                                                             blurRadiusDp = bridge.settingsState.blurRadiusDp,
                                                             adaptivePaletteEnabled = bridge.settingsState.adaptivePaletteEnabled,
@@ -856,22 +1364,23 @@ private fun VolnaAppRoot(
                                                             onDownloadTrack = viewModel::toggleOfflineDownload,
                                                             onOpenTrackActions = { bridge.activeTrackActionSheet = it },
                                                             onBatchLike = { ids -> viewModel.likeTracksBatch(ids, liked = true) },
-                                                            onBatchAddToQueue = viewModel::addTracksToQueueBatch
+                                                            onBatchAddToQueue = viewModel::addTracksToQueueBatch,
+                                                            onBatchEditTags = { selected -> bridge.tracksForBatchEditor = selected }
                                                         )
                                                     }
 
                                                     composable<CollectionRoute>(
                                                         enterTransition = {
-                                                            slideInHorizontally(tween(dur)) { it / 3 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
                                                         },
                                                         exitTransition = {
-                                                            slideOutHorizontally(tween(dur)) { it / 3 } + fadeOut(tween(dur))
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
                                                         },
                                                         popEnterTransition = {
-                                                            slideInHorizontally(tween(dur)) { -it / 4 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
                                                         },
                                                         popExitTransition = {
-                                                            slideOutHorizontally(tween(dur)) { it / 3 } + fadeOut(tween(dur))
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
                                                         }
                                                     ) { backStack ->
                                                         val route = backStack.toRoute<CollectionRoute>()
@@ -897,7 +1406,7 @@ private fun VolnaAppRoot(
                                                             title = route.title,
                                                             subtitle = route.subtitle,
                                                             tracks = collectionTracks,
-                                                            playbackState = bridge.playbackState,
+                                                            playbackState = bridge.listPlaybackState,
                                                             onBack = { navController.popBackStack() },
                                                             onPlayAll = { list, shuffled ->
                                                                 viewModel.playPlaylist(list, shuffled)
@@ -912,87 +1421,189 @@ private fun VolnaAppRoot(
 
                                                     composable<SettingsRoute>(
                                                         enterTransition = {
-                                                            slideInHorizontally(tween(dur)) { it / 2 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
                                                         },
                                                         exitTransition = {
-                                                            slideOutHorizontally(tween(dur)) { it / 2 } + fadeOut(tween(dur))
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
                                                         },
                                                         popEnterTransition = {
-                                                            slideInHorizontally(tween(dur)) { -it / 3 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
                                                         },
                                                         popExitTransition = {
-                                                            slideOutHorizontally(tween(dur)) { it / 2 } + fadeOut(tween(dur))
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
                                                         }
                                                     ) {
                                                         SettingsScreen(
                                                             settings = bridge.settingsState,
-                                                            eqState = bridge.eqState,
                                                             authState = bridge.authState,
                                                             isSyncing = bridge.isSyncingSpotify,
                                                             isScanningFolders = bridge.isScanningFolders,
                                                             offlineStorageBytes = bridge.offlineStorageBytes,
-                                                            playbackSpeed = bridge.playbackState.playbackSpeed,
+                                                            audioCapabilities = bridge.audioCapabilities,
+                                                            actions = settingsActions,
+                                                            onBack = { navController.popBackStack() }
+                                                        )
+                                                    }
+
+                                                    composable<ProfileRoute>(
+                                                        enterTransition = {
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
+                                                        },
+                                                        exitTransition = {
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                        },
+                                                        popEnterTransition = {
+                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
+                                                        },
+                                                        popExitTransition = {
+                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                        }
+                                                    ) {
+                                                        AccountProfileScreen(
+                                                            authState = bridge.authState,
+                                                            isSyncing = bridge.isSyncingSpotify,
+                                                            offlineOnlyMode = bridge.settingsState.offlineOnlyMode,
+                                                            totalTracksCount = bridge.allTracks.size,
+                                                            likedCount = bridge.likedTracks.size,
+                                                            offlineCount = bridge.downloadedTracks.size,
+                                                            totalListeningMs = bridge.settingsState.totalListeningMs,
+                                                            totalPlays = bridge.totalPlays,
+                                                            topFormat = bridge.topFormat,
                                                             onBack = { navController.popBackStack() },
-                                                            onToggleEqEnabled = viewModel::toggleEqEnabled,
-                                                            onSelectEqPreset = viewModel::selectEqPreset,
-                                                            onEqBandChange = viewModel::setEqBandLevel,
-                                                            onBassBoostChange = viewModel::setBassBoost,
-                                                            onToggleLoudness = viewModel::setLoudnessEnabled,
-                                                            onLoudnessGainChange = viewModel::setLoudnessGain,
-                                                            onToggleVirtualizer = viewModel::setVirtualizerEnabled,
-                                                            onVirtualizerStrengthChange = viewModel::setVirtualizerStrength,
-                                                            onSelectAudioQuality = viewModel::setAudioQuality,
-                                                            onSelectCrossfadeSec = viewModel::setCrossfadeSec,
-                                                            onSelectPlaybackSpeed = viewModel::setPlaybackSpeed,
-                                                            onCoverSizeChange = viewModel::setPlayerCoverSizeDp,
-                                                            onToggleBlurEnabled = viewModel::setBlurEnabled,
-                                                            onBlurRadiusChange = viewModel::setBlurRadiusDp,
-                                                            onSelectAnimationsLevel = viewModel::setAnimationsLevel,
-                                                            onSelectTheme = viewModel::setDarkThemePref,
-                                                            onToggleDynamicColor = viewModel::setDynamicColorPref,
-                                                            onSelectLanguage = viewModel::setLanguagePref,
+                                                            onOpenSettings = { openSettingsScreen() },
+                                                            onOpenEqualizer = { bridge.showEqualizerSheet = true },
+                                                            onOpenInsights = { bridge.showInsightsSheet = true },
+                                                            wrappedYear = bridge.wrappedSummary.year,
+                                                            onOpenWrapped = { bridge.showWrappedSheet = true },
                                                             onToggleOfflineOnly = viewModel::setOfflineOnlyMode,
-                                                            onClearCache = viewModel::clearDownloadedCache,
-                                                            onToggleAutoScan = viewModel::setAutoScanEnabled,
-                                                            onAddWatchedFolder = { folderPickerLauncher.launch(null) },
-                                                            onRescanFolders = { viewModel.rescanWatchedFolders(showMessageIfZero = true) },
-                                                            onRemoveWatchedFolder = viewModel::removeWatchedFolder,
-                                                            onToggleHideShortTracks = viewModel::setHideShortTracksEnabled,
-                                                            onSelectMinTrackDurationSec = viewModel::setMinTrackDurationSec,
-                                                            onToggleHideBundledDemoTracks = viewModel::setHideBundledDemoTracks,
-                                                            onPurgeBundledDemoTracks = viewModel::purgeBundledDemoTracks,
-                                                            onToggleMiniPlayerGestures = viewModel::setMiniPlayerGesturesEnabled,
-                                                            onToggleHaptics = viewModel::setHapticsEnabled,
-                                                            onToggleMiniLuminousGlow = viewModel::setMiniPlayerLuminousGlow,
-                                                            onToggleAdaptivePalette = viewModel::setAdaptivePaletteEnabled,
-                                                            onSelectSkipStepSec = viewModel::setSkipStepSec,
-                                                            onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
-                                                            onSelectAudioPitch = viewModel::setAudioPitch,
-                                                            onToggleDrivingMode = viewModel::setDrivingModeEnabled,
-                                                            onToggleAutoPlayBt = viewModel::setAutoPlayOnBluetooth,
-                                                            onStereoBalanceChange = viewModel::setStereoBalance,
-                                                            onToggleMonoAudio = viewModel::setMonoAudioEnabled,
-                                                            onToggleNormalizeVolume = viewModel::setNormalizeVolumeEnabled,
-                                                            onExportBackup = { backupExportLauncher.launch("volna_backup.json") },
-                                                            onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "*/*")) },
                                                             onConnectSpotify = viewModel::startSpotifyLogin,
                                                             onSyncSpotify = viewModel::syncSpotifyLibrary,
-                                                            onDisconnectSpotify = viewModel::disconnectSpotify
+                                                            onDisconnectSpotify = viewModel::disconnectSpotify,
+                                                            onImportFiles = { audioPickerLauncher.launch(supportedAudioMimes) },
+                                                            onImportFolder = { folderPickerLauncher.launch(null) }
                                                         )
                                                     }
                                                 }
                                             }
                                         }
+
+                                        AnimatedVisibility(
+                                            visible = bridge.showDockedSplitPlayer,
+                                            enter = slideInHorizontally(tween(240)) { it / 2 } + fadeIn(tween(220)),
+                                            exit = slideOutHorizontally(tween(190)) { it / 2 } + fadeOut(tween(160))
+                                        ) {
+                                            SplitScreenPlayerPane(
+                                                playbackState = bridge.playbackState,
+                                                settings = bridge.settingsState,
+                                                bluetoothInfo = bridge.bluetoothInfo,
+                                                actions = playerActions,
+                                                onExpandFullscreen = { openLyrics ->
+                                                    bridge.playerOpenWithLyrics = openLyrics
+                                                    bridge.isPlayerExpanded = true
+                                                },
+                                                onHideSplitPane = { bridge.isSplitPlayerVisible = false },
+                                                modifier = Modifier
+                                                    .width(376.dp)
+                                                    .fillMaxHeight()
+                                                    .statusBarsPadding()
+                                                    .navigationBarsPadding()
+                                                    .padding(top = 10.dp, end = 14.dp, bottom = 12.dp)
+                                            )
+                                        }
                                     }
                                 }
+                            }
 
-                                host.bottomOverlayComposeView.setParentCompositionContext(parentContext)
-                                host.bottomOverlayComposeView.setContent {
-                                    CompositionLocalProvider(
-                                        LocalAppStrings provides bridge.appStrings,
-                                        LocalHapticsEnabled provides bridge.settingsState.hapticsEnabled,
-                                        LocalBottomOverlayPadding provides bridge.bottomOverlayPadding
-                                    ) {
+                            host.bottomOverlayComposeView.setParentCompositionContext(parentContext)
+                            host.bottomOverlayComposeView.setContent {
+                                CompositionLocalProvider(
+                                    LocalAppStrings provides bridge.appStrings,
+                                    LocalHapticsEnabled provides bridge.settingsState.hapticsEnabled,
+                                    LocalBottomOverlayPadding provides bridge.bottomOverlayPadding
+                                ) {
+                                    val cornerDp = bridge.settingsState.navBarCornerRadiusDp.coerceIn(12f, 34f).dp
+                                    if (bridge.isLandscapeTablet) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .navigationBarsPadding()
+                                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                        ) {
+                                            AnimatedVisibility(
+                                                visible = bridge.hasBottomNav,
+                                                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(200)),
+                                                exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
+                                                modifier = Modifier.align(Alignment.BottomStart)
+                                            ) {
+                                                FloatingPixelNavPill(
+                                                    items = bridge.navItems,
+                                                    currentRoute = bridge.currentRoute,
+                                                    compact = bridge.settingsState.navBarCompact,
+                                                    cornerRadius = cornerDp,
+                                                    animationsLevel = bridge.settingsState.animationsLevel,
+                                                    tapTickFor = bridge::tapTickFor,
+                                                    onNavigate = ::navigateToTab,
+                                                    hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
+                                                    glassOpacity = bridge.settingsState.glassOpacity,
+                                                    onPillBoundsInWindow = { l, t, r, b ->
+                                                        bridge.navLeft = l
+                                                        bridge.navTop = t
+                                                        bridge.navRight = r
+                                                        bridge.navBottom = b
+                                                    }
+                                                )
+                                            }
+
+                                            AnimatedVisibility(
+                                                visible = bridge.hasMiniPlayer,
+                                                enter = slideInVertically(
+                                                    initialOffsetY = { it },
+                                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                                                ) + fadeIn(tween(200)),
+                                                exit = slideOutVertically(
+                                                    targetOffsetY = { it },
+                                                    animationSpec = tween(160)
+                                                ) + fadeOut(tween(150)),
+                                                modifier = Modifier.align(Alignment.BottomEnd)
+                                            ) {
+                                                ExpressiveMiniPlayer(
+                                                    playbackState = bridge.playbackState,
+                                                    gesturesEnabled = bridge.settingsState.miniPlayerGesturesEnabled,
+                                                    animationsLevel = bridge.settingsState.animationsLevel,
+                                                    luminousGlow = bridge.settingsState.miniPlayerLuminousGlow,
+                                                    hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
+                                                    glassOpacity = bridge.settingsState.glassOpacity,
+                                                    adaptivePaletteEnabled = bridge.settingsState.adaptivePaletteEnabled,
+                                                    showProgressBar = bridge.settingsState.showMiniPlayerProgress,
+                                                    onPillBoundsInWindow = { l, t, r, b ->
+                                                        bridge.miniLeft = l
+                                                        bridge.miniTop = t
+                                                        bridge.miniRight = r
+                                                        bridge.miniBottom = b
+                                                        if ((r - l) > 1f && (b - t) > 1f) {
+                                                            bridge.lastMiniLeft = l
+                                                            bridge.lastMiniTop = t
+                                                            bridge.lastMiniRight = r
+                                                            bridge.lastMiniBottom = b
+                                                        }
+                                                    },
+                                                    onExpand = {
+                                                        if (bridge.supportsSplitPlayer) {
+                                                            bridge.isSplitPlayerVisible = true
+                                                        } else {
+                                                            bridge.playerOpenWithLyrics = false
+                                                            bridge.isPlayerExpanded = true
+                                                        }
+                                                    },
+                                                    onDismissMiniPlayer = viewModel::dismissMiniPlayer,
+                                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                                    onSkipNext = viewModel::skipNext,
+                                                    onSkipPrevious = viewModel::skipPrevious,
+                                                    modifier = Modifier.widthIn(max = 420.dp)
+                                                )
+                                            }
+                                        }
+                                    } else {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier.fillMaxWidth()
@@ -1014,14 +1625,25 @@ private fun VolnaAppRoot(
                                                     animationsLevel = bridge.settingsState.animationsLevel,
                                                     luminousGlow = bridge.settingsState.miniPlayerLuminousGlow,
                                                     hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
+                                                    glassOpacity = bridge.settingsState.glassOpacity,
                                                     adaptivePaletteEnabled = bridge.settingsState.adaptivePaletteEnabled,
+                                                    showProgressBar = bridge.settingsState.showMiniPlayerProgress,
                                                     onPillBoundsInWindow = { l, t, r, b ->
                                                         bridge.miniLeft = l
                                                         bridge.miniTop = t
                                                         bridge.miniRight = r
                                                         bridge.miniBottom = b
+                                                        if ((r - l) > 1f && (b - t) > 1f) {
+                                                            bridge.lastMiniLeft = l
+                                                            bridge.lastMiniTop = t
+                                                            bridge.lastMiniRight = r
+                                                            bridge.lastMiniBottom = b
+                                                        }
                                                     },
-                                                    onExpand = { bridge.isPlayerExpanded = true },
+                                                    onExpand = {
+                                                        bridge.playerOpenWithLyrics = false
+                                                        bridge.isPlayerExpanded = true
+                                                    },
                                                     onDismissMiniPlayer = viewModel::dismissMiniPlayer,
                                                     onTogglePlayPause = viewModel::togglePlayPause,
                                                     onSkipNext = viewModel::skipNext,
@@ -1031,7 +1653,7 @@ private fun VolnaAppRoot(
                                                             if (!bridge.hasBottomNav) Modifier.navigationBarsPadding()
                                                             else Modifier
                                                         )
-                                                        .padding(bottom = 10.dp)
+                                                        .padding(bottom = 8.dp)
                                                 )
                                             }
 
@@ -1040,39 +1662,94 @@ private fun VolnaAppRoot(
                                                 enter = slideInVertically(tween(220)) { it } + fadeIn(tween(200)),
                                                 exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150))
                                             ) {
-                                                val navShape = remember { RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp) }
-                                                Surface(
-                                                    shape = navShape,
-                                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                                    tonalElevation = 0.dp,
-                                                    border = BorderStroke(
-                                                        width = 0.8.dp,
-                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
-                                                    ),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    NavigationBar(
-                                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                                        tonalElevation = 0.dp
-                                                    ) {
-                                                        bridge.navItems.forEach { item ->
-                                                            val selected = bridge.currentRoute == item.qualifiedName
-                                                            NavigationBarItem(
-                                                                selected = selected,
-                                                                onClick = { navigateToTab(item.routeObj) },
-                                                                icon = {
-                                                                    AnimatedBottomNavIcon(
-                                                                        kind = item.kind,
-                                                                        selected = selected,
-                                                                        tapTick = bridge.tapTickFor(item.kind),
-                                                                        tint = LocalContentColor.current,
-                                                                        animationsLevel = bridge.settingsState.animationsLevel
-                                                                    )
-                                                                },
-                                                                label = { Text(item.label) },
-                                                                modifier = Modifier.testTag(item.testTag)
+                                                if (bridge.settingsState.navBarStyle == "pill") {
+                                                    FloatingPixelNavPill(
+                                                        items = bridge.navItems,
+                                                        currentRoute = bridge.currentRoute,
+                                                        compact = bridge.settingsState.navBarCompact,
+                                                        cornerRadius = cornerDp,
+                                                        animationsLevel = bridge.settingsState.animationsLevel,
+                                                        tapTickFor = bridge::tapTickFor,
+                                                        onNavigate = ::navigateToTab,
+                                                        hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
+                                                        glassOpacity = bridge.settingsState.glassOpacity,
+                                                        onPillBoundsInWindow = { l, t, r, b ->
+                                                            bridge.navLeft = l
+                                                            bridge.navTop = t
+                                                            bridge.navRight = r
+                                                            bridge.navBottom = b
+                                                        },
+                                                        modifier = Modifier
+                                                            .navigationBarsPadding()
+                                                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
+                                                    )
+                                                } else {
+                                                    DisposableEffect(Unit) {
+                                                        onDispose {
+                                                            bridge.navLeft = 0f
+                                                            bridge.navTop = 0f
+                                                            bridge.navRight = 0f
+                                                            bridge.navBottom = 0f
+                                                        }
+                                                    }
+                                                    val navShape = RoundedCornerShape(topStart = cornerDp, topEnd = cornerDp)
+                                                    val barAlpha = if (bridge.hasLiveBackdropBlur) {
+                                                        bridge.settingsState.glassOpacity.coerceIn(0.45f, 0.92f)
+                                                    } else {
+                                                        1f
+                                                    }
+                                                    Surface(
+                                                        shape = navShape,
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = barAlpha),
+                                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                                        tonalElevation = 0.dp,
+                                                        border = BorderStroke(
+                                                            width = 0.8.dp,
+                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(
+                                                                alpha = if (bridge.hasLiveBackdropBlur) 0.28f else 0.18f
                                                             )
+                                                        ),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .onGloballyPositioned { coords ->
+                                                                if (coords.isAttached) {
+                                                                    val bounds = coords.boundsInWindow()
+                                                                    bridge.navLeft = bounds.left
+                                                                    bridge.navTop = bounds.top
+                                                                    bridge.navRight = bounds.right
+                                                                    bridge.navBottom = bounds.bottom
+                                                                }
+                                                            }
+                                                    ) {
+                                                        NavigationBar(
+                                                            containerColor = Color.Transparent,
+                                                            tonalElevation = 0.dp,
+                                                            modifier = if (bridge.settingsState.navBarCompact) {
+                                                                Modifier.height(70.dp)
+                                                            } else {
+                                                                Modifier
+                                                            }
+                                                        ) {
+                                                            bridge.navItems.forEach { item ->
+                                                                val selected = bridge.currentRoute == item.qualifiedName
+                                                                NavigationBarItem(
+                                                                    selected = selected,
+                                                                    onClick = { navigateToTab(item.routeObj) },
+                                                                    icon = {
+                                                                        AnimatedBottomNavIcon(
+                                                                            kind = item.kind,
+                                                                            selected = selected,
+                                                                            tapTick = bridge.tapTickFor(item.kind),
+                                                                            tint = LocalContentColor.current,
+                                                                            animationsLevel = bridge.settingsState.animationsLevel
+                                                                        )
+                                                                    },
+                                                                    label = if (bridge.settingsState.navBarCompact) null else {
+                                                                        { Text(item.label) }
+                                                                    },
+                                                                    modifier = Modifier.testTag(item.testTag)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1081,55 +1758,83 @@ private fun VolnaAppRoot(
                                     }
                                 }
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
 
-                    SnackbarHost(
-                        hostState = snackbarHostState,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = bottomOverlayPadding + 8.dp)
+                AnimatedVisibility(
+                    visible = wrappedSummary.isDecemberSeason &&
+                        !bridge.wrappedBannerDismissed &&
+                        !isSubScreenRoute &&
+                        !bridge.isPlayerExpanded &&
+                        !bridge.showOnboarding &&
+                        !bridge.showWrappedSheet,
+                    enter = slideInVertically(
+                        initialOffsetY = { it },
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn(tween(220)),
+                    exit = slideOutVertically(
+                        targetOffsetY = { it },
+                        animationSpec = tween(180)
+                    ) + fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = bottomOverlayPadding + 8.dp)
+                ) {
+                    FloatingWrappedBottomPill(
+                        summary = wrappedSummary,
+                        onOpen = { bridge.showWrappedSheet = true },
+                        onDismiss = { bridge.wrappedBannerDismissed = true }
                     )
                 }
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = bottomOverlayPadding + 8.dp)
+                )
             }
         }
 
         FullScreenPlayerOverlay(
             visible = bridge.isPlayerExpanded,
             playbackState = playbackState,
-            coverSizeDp = settingsState.playerCoverSizeDp,
-            blurEnabled = settingsState.blurEnabled,
-            blurRadiusDp = settingsState.blurRadiusDp,
-            animationsLevel = settingsState.animationsLevel,
-            adaptivePaletteEnabled = settingsState.adaptivePaletteEnabled,
-            skipStepSec = settingsState.skipStepSec,
+            settings = settingsState,
             bluetoothInfo = bluetoothInfo,
-            audioMeter = audioMeter,
-            onBluetoothChipClick = { handleBluetoothChipClick() },
-            onSeekBySeconds = viewModel::seekBySeconds,
-            onToggleDrivingMode = {
-                viewModel.setDrivingModeEnabled(!playbackState.drivingModeEnabled)
-            },
-            onOpenBookmarks = { bridge.showBookmarksSheet = true },
-            onCollapse = { bridge.isPlayerExpanded = false },
-            onTogglePlayPause = viewModel::togglePlayPause,
-            onStopPlayback = viewModel::stopPlayback,
-            onSeekTo = viewModel::seekTo,
-            onSkipNext = viewModel::skipNext,
-            onSkipPrevious = viewModel::skipPrevious,
-            onToggleShuffle = viewModel::toggleShuffle,
-            onCycleRepeat = viewModel::cycleRepeatMode,
-            onCycleSpeed = viewModel::cyclePlaybackSpeed,
-            onToggleAbLoop = viewModel::toggleAbLoopPoint,
-            onToggleLike = viewModel::toggleLike,
-            onDownloadTrack = viewModel::toggleOfflineDownload,
-            onSaveLyrics = viewModel::updateTrackLyrics,
-            onOpenQueue = { bridge.showQueueSheet = true },
-            onOpenEqualizer = { bridge.showEqualizerSheet = true },
-            onOpenSleepTimer = { bridge.showSleepTimerSheet = true },
-            onOpenTrackActions = { bridge.activeTrackActionSheet = it }
+            actions = playerActions,
+            initialShowLyrics = bridge.playerOpenWithLyrics,
+            miniLeft = bridge.lastMiniLeft,
+            miniTop = bridge.lastMiniTop,
+            miniRight = bridge.lastMiniRight,
+            miniBottom = bridge.lastMiniBottom
         )
+
+        BackHandler(enabled = bridge.showOnboarding) {
+            viewModel.setHasCompletedOnboarding(true)
+            bridge.showOnboarding = false
+        }
+        AnimatedVisibility(
+            visible = bridge.showOnboarding,
+            enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.96f),
+            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f)
+        ) {
+            OnboardingScreen(
+                localTrackCount = allTracks.count { it.sourceType == TrackSource.LOCAL_FILE },
+                customSpotifyClientId = settingsState.customSpotifyClientId,
+                authState = authState,
+                onImportFolder = { folderPickerLauncher.launch(null) },
+                onImportFiles = { audioPickerLauncher.launch(supportedAudioMimes) },
+                onSaveCustomClientId = viewModel::setCustomSpotifyClientId,
+                onConnectSpotify = viewModel::startSpotifyLogin,
+                onComplete = {
+                    viewModel.setHasCompletedOnboarding(true)
+                    bridge.showOnboarding = false
+                }
+            )
+        }
     }
 
     bridge.activeTrackActionSheet?.let { track ->
@@ -1195,9 +1900,32 @@ private fun VolnaAppRoot(
         )
     }
 
+    if (bridge.tracksForBatchEditor.isNotEmpty()) {
+        BatchTrackEditorDialog(
+            tracks = bridge.tracksForBatchEditor,
+            onCopyCoverUri = viewModel::copyCoverArtFromUri,
+            onDismiss = { bridge.tracksForBatchEditor = emptyList() },
+            onSave = { artist, album, genreTag, artworkUrl ->
+                viewModel.updateTracksBatchMetadata(
+                    trackIds = bridge.tracksForBatchEditor.map { it.id },
+                    artist = artist,
+                    album = album,
+                    genreTag = genreTag,
+                    artworkUrl = artworkUrl
+                )
+                bridge.tracksForBatchEditor = emptyList()
+            }
+        )
+    }
+
     if (bridge.showEqualizerSheet) {
         EqualizerBottomSheet(
             eqState = eqState,
+            btDeviceName = bluetoothInfo.deviceName,
+            savedDeviceProfiles = savedDeviceProfiles,
+            onSaveProfileForDevice = viewModel::saveCurrentEqProfileForDevice,
+            onApplyDeviceProfile = viewModel::applyEqProfileForDevice,
+            onDeleteDeviceProfile = viewModel::deleteDeviceEqProfile,
             onDismiss = { bridge.showEqualizerSheet = false },
             onToggleEnabled = viewModel::toggleEqEnabled,
             onSelectPreset = viewModel::selectEqPreset,
@@ -1211,13 +1939,16 @@ private fun VolnaAppRoot(
             onToggleMonoAudio = viewModel::setMonoAudioEnabled,
             onToggleNormalizeVolume = viewModel::setNormalizeVolumeEnabled,
             onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
-            onAudioPitchChange = viewModel::setAudioPitch
+            onAudioPitchChange = viewModel::setAudioPitch,
+            onResetDsp = viewModel::resetDspToFlat
         )
     }
 
     if (bridge.showSleepTimerSheet) {
         SleepTimerBottomSheet(
             remainingSec = playbackState.sleepTimerRemainingSec,
+            fadeOutEnabled = settingsState.sleepTimerFadeOut,
+            onToggleFadeOut = viewModel::setSleepTimerFadeOut,
             onDismiss = { bridge.showSleepTimerSheet = false },
             onSelectMinutes = viewModel::setSleepTimer
         )
@@ -1226,6 +1957,7 @@ private fun VolnaAppRoot(
     if (bridge.showQueueSheet) {
         QueueBottomSheet(
             playbackState = playbackState,
+            showQueueHistory = settingsState.showQueueHistory,
             onDismiss = { bridge.showQueueSheet = false },
             onSelectIndex = viewModel::jumpToQueueIndex,
             onMoveItem = viewModel::moveQueueItem,
@@ -1272,29 +2004,71 @@ private fun VolnaAppRoot(
         )
     }
 
-    if (bridge.showAccountSheet) {
-        AccountMenuSheet(
-            authState = authState,
-            isSyncing = isSyncingSpotify,
-            offlineOnlyMode = settingsState.offlineOnlyMode,
-            totalTracksCount = allTracks.size,
-            likedCount = likedTracks.size,
-            offlineCount = downloadedTracks.size,
-            totalListeningMs = settingsState.totalListeningMs,
-            totalPlays = totalPlays,
-            topFormat = topFormat,
-            onDismiss = { bridge.showAccountSheet = false },
-            onOpenSettings = { openSettingsScreen() },
-            onOpenEqualizer = { bridge.showEqualizerSheet = true },
-            onOpenInsights = { bridge.showInsightsSheet = true },
-            wrappedYear = wrappedSummary.year,
-            onOpenWrapped = { bridge.showWrappedSheet = true },
-            onToggleOfflineOnly = viewModel::setOfflineOnlyMode,
-            onConnectSpotify = viewModel::startSpotifyLogin,
-            onSyncSpotify = viewModel::syncSpotifyLibrary,
-            onDisconnectSpotify = viewModel::disconnectSpotify,
-            onImportFiles = { audioPickerLauncher.launch(supportedAudioMimes) },
-            onImportFolder = { folderPickerLauncher.launch(null) }
+    if (bridge.showVersionDialog) {
+        VolnaVersionDialog(
+            onDismiss = { bridge.showVersionDialog = false }
         )
     }
+}
+
+@Composable
+private fun VolnaVersionDialog(
+    onDismiss: () -> Unit
+) {
+    val strings = rememberAppStrings()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Waves,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = strings.versionDialogTitle,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "${strings.appName} v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "${strings.versionBuildLabel}: #${BuildConfig.VERSION_CODE}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = strings.versionEngineLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("version_dialog_ok_button")
+            ) {
+                Text(strings.versionOkBtn)
+            }
+        }
+    )
 }

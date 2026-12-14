@@ -61,6 +61,9 @@ class PlaybackControllerManager(
     private var pendingPlayRequest: Triple<List<Track>, Int, Long>? = null
     private var consecutiveErrorCount = 0
     private var restoredInitialSession = false
+    private var persistShuffleEnabled = true
+    private var crossfadeCurve = "s_curve"
+    private var sleepTimerFadeOut = true
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -192,6 +195,7 @@ class PlaybackControllerManager(
             session.positionMs.coerceAtLeast(0L)
         }
         val repeatEnum = runCatching { RepeatMode.valueOf(session.repeatMode) }.getOrDefault(RepeatMode.OFF)
+        val restoredShuffle = if (persistShuffleEnabled) session.shuffleEnabled else false
 
         _uiState.update {
             it.copy(
@@ -201,7 +205,7 @@ class PlaybackControllerManager(
                 isPlaying = false,
                 positionMs = pos,
                 durationMs = current.durationMs,
-                shuffleEnabled = session.shuffleEnabled,
+                shuffleEnabled = restoredShuffle,
                 repeatMode = repeatEnum,
                 playbackSpeed = session.speed
             )
@@ -212,7 +216,7 @@ class PlaybackControllerManager(
             val mediaItems = restoredQueue.mapNotNull { it.toMediaItem() }
             if (mediaItems.isNotEmpty()) {
                 mc.setMediaItems(mediaItems, idx.coerceIn(0, mediaItems.lastIndex), pos)
-                mc.shuffleModeEnabled = session.shuffleEnabled
+                mc.shuffleModeEnabled = restoredShuffle
                 mc.repeatMode = when (repeatEnum) {
                     RepeatMode.ALL -> Player.REPEAT_MODE_ALL
                     RepeatMode.ONE -> Player.REPEAT_MODE_ONE
@@ -222,6 +226,10 @@ class PlaybackControllerManager(
                 mc.pause()
             }
         }
+    }
+
+    fun updatePersistShuffleEnabled(enabled: Boolean) {
+        persistShuffleEnabled = enabled
     }
 
     fun updateOfflineOnlyState(enabled: Boolean) {
@@ -260,6 +268,9 @@ class PlaybackControllerManager(
             pendingPlayRequest = null
             mc.volume = 1f
             mc.setMediaItems(mediaItems, safeIndex, startPositionMs.coerceAtLeast(0L))
+            if (!persistShuffleEnabled && mc.shuffleModeEnabled) {
+                mc.shuffleModeEnabled = false
+            }
             applySpeedAndPitch(mc)
             mc.prepare()
             mc.play()
@@ -562,6 +573,14 @@ class PlaybackControllerManager(
         _uiState.update { it.copy(abLoopStartMs = null, abLoopEndMs = null) }
     }
 
+    fun setCrossfadeCurve(curve: String) {
+        crossfadeCurve = curve
+    }
+
+    fun setSleepTimerFadeOutEnabled(enabled: Boolean) {
+        sleepTimerFadeOut = enabled
+    }
+
     fun setSleepTimerMinutes(minutes: Int?) {
         sleepTimerJob?.cancel()
         if (minutes == null || minutes <= 0) {
@@ -575,9 +594,11 @@ class PlaybackControllerManager(
             while (remaining > 0 && isActive) {
                 delay(1000L)
                 remaining--
-                // Smooth 10-second fade-out before sleeping
-                if (remaining in 1..10) {
+                // Optional smooth 10-second fade-out before sleeping
+                if (sleepTimerFadeOut && remaining in 1..10) {
                     controller?.volume = (remaining / 10f).coerceIn(0.08f, 1f)
+                } else if (!sleepTimerFadeOut && controller?.volume != 1f) {
+                    controller?.volume = 1f
                 }
                 _uiState.update { it.copy(sleepTimerRemainingSec = remaining) }
             }
@@ -689,7 +710,7 @@ class PlaybackControllerManager(
             queueIds = state.queue.map { it.id },
             queueIndex = state.currentQueueIndex.coerceAtLeast(0),
             positionMs = state.positionMs,
-            shuffleEnabled = state.shuffleEnabled,
+            shuffleEnabled = if (persistShuffleEnabled) state.shuffleEnabled else false,
             repeatMode = state.repeatMode.name,
             speed = state.playbackSpeed
         )
@@ -735,13 +756,19 @@ class PlaybackControllerManager(
 
                     // Crossfade volume envelope (unless sleep timer fade-out active)
                     val sleepRem = _uiState.value.sleepTimerRemainingSec
-                    if (sleepRem == null || sleepRem > 10) {
+                    if (sleepRem == null || !sleepTimerFadeOut || sleepRem > 10) {
                         val cfMs = _uiState.value.crossfadeSec * 1000L
                         if (cfMs > 0L && duration > cfMs * 2L) {
-                            val fadeInRatio = (pos.toFloat() / (cfMs * 0.6f)).coerceIn(0.15f, 1f)
+                            val tIn = (pos.toFloat() / (cfMs * 0.6f)).coerceIn(0f, 1f)
                             val remaining = (duration - pos).coerceAtLeast(0L)
-                            val fadeOutRatio = (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.15f, 1f)
-                            mc.volume = minOf(fadeInRatio, fadeOutRatio)
+                            val tOut = (remaining.toFloat() / cfMs.toFloat()).coerceIn(0f, 1f)
+                            val t = minOf(tIn, tOut)
+                            val curved = when (crossfadeCurve) {
+                                "linear" -> t
+                                "log" -> (kotlin.math.ln(1f + t * 9f) / kotlin.math.ln(10f))
+                                else -> t * t * (3f - 2f * t) // S-curve smoothstep
+                            }
+                            mc.volume = curved.coerceIn(0.12f, 1f)
                         } else if (mc.volume < 0.99f) {
                             mc.volume = 1f
                         }

@@ -57,6 +57,85 @@ private val LightColorScheme = lightColorScheme(
     outline = LightOutline
 )
 
+private val OceanDarkColorScheme = darkColorScheme(
+    primary = OceanPrimaryDark,
+    onPrimary = OceanOnPrimaryDark,
+    primaryContainer = OceanContainerDark,
+    onPrimaryContainer = OceanOnContainerDark,
+    secondary = OceanSecondaryDark,
+    secondaryContainer = OceanContainerSecDark,
+    tertiary = OceanTertiaryDark,
+    background = OceanBgDark,
+    surface = OceanSurfaceDark
+)
+
+private val OceanLightColorScheme = lightColorScheme(
+    primary = OceanPrimaryLight,
+    primaryContainer = OceanContainerLight,
+    onPrimaryContainer = OceanOnContainerLight,
+    secondary = OceanSecondaryLight,
+    tertiary = OceanTertiaryLight,
+    background = OceanBgLight,
+    surface = OceanBgLight
+)
+
+private val EmeraldDarkColorScheme = darkColorScheme(
+    primary = EmeraldPrimaryDark,
+    onPrimary = EmeraldOnPrimaryDark,
+    primaryContainer = EmeraldContainerDark,
+    onPrimaryContainer = EmeraldOnContainerDark,
+    secondary = EmeraldSecondaryDark,
+    tertiary = EmeraldTertiaryDark,
+    background = EmeraldBgDark,
+    surface = EmeraldSurfaceDark
+)
+
+private val EmeraldLightColorScheme = lightColorScheme(
+    primary = EmeraldPrimaryLight,
+    primaryContainer = EmeraldContainerLight,
+    onPrimaryContainer = EmeraldOnContainerLight,
+    background = EmeraldBgLight,
+    surface = EmeraldBgLight
+)
+
+private val SunsetDarkColorScheme = darkColorScheme(
+    primary = SunsetPrimaryDark,
+    onPrimary = SunsetOnPrimaryDark,
+    primaryContainer = SunsetContainerDark,
+    onPrimaryContainer = SunsetOnContainerDark,
+    secondary = SunsetSecondaryDark,
+    tertiary = SunsetTertiaryDark,
+    background = SunsetBgDark,
+    surface = SunsetSurfaceDark
+)
+
+private val SunsetLightColorScheme = lightColorScheme(
+    primary = SunsetPrimaryLight,
+    primaryContainer = SunsetContainerLight,
+    onPrimaryContainer = SunsetOnContainerLight,
+    background = SunsetBgLight,
+    surface = SunsetBgLight
+)
+
+private val VioletDarkColorScheme = darkColorScheme(
+    primary = VioletPrimaryDark,
+    onPrimary = VioletOnPrimaryDark,
+    primaryContainer = VioletContainerDark,
+    onPrimaryContainer = VioletOnContainerDark,
+    secondary = VioletSecondaryDark,
+    tertiary = VioletTertiaryDark,
+    background = VioletBgDark,
+    surface = VioletSurfaceDark
+)
+
+private val VioletLightColorScheme = lightColorScheme(
+    primary = VioletPrimaryLight,
+    primaryContainer = VioletContainerLight,
+    onPrimaryContainer = VioletOnContainerLight,
+    background = VioletBgLight,
+    surface = VioletBgLight
+)
+
 val VolnaShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(14.dp),
@@ -69,15 +148,22 @@ val VolnaShapes = Shapes(
 fun VolnaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    accentPreset: String = "dynamic",
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val colorScheme = when (accentPreset) {
+        "ocean" -> if (darkTheme) OceanDarkColorScheme else OceanLightColorScheme
+        "emerald" -> if (darkTheme) EmeraldDarkColorScheme else EmeraldLightColorScheme
+        "sunset" -> if (darkTheme) SunsetDarkColorScheme else SunsetLightColorScheme
+        "violet" -> if (darkTheme) VioletDarkColorScheme else VioletLightColorScheme
+        else -> when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                val context = LocalContext.current
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            darkTheme -> DarkColorScheme
+            else -> LightColorScheme
         }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
     }
 
     MaterialTheme(
@@ -87,3 +173,4 @@ fun VolnaTheme(
         content = content
     )
 }
+

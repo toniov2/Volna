@@ -32,8 +32,12 @@ object SpotifyPkceHelper {
         return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 
-    fun buildAuthorizeUri(verifier: String, state: String): Uri? {
-        val clientId = BuildConfig.SPOTIFY_CLIENT_ID
+    fun buildAuthorizeUri(
+        verifier: String,
+        state: String,
+        clientIdOverride: String? = null
+    ): Uri? {
+        val clientId = clientIdOverride?.trim()?.takeIf { it.isNotBlank() } ?: BuildConfig.SPOTIFY_CLIENT_ID
         if (clientId.isBlank() || clientId == "YOUR_SPOTIFY_CLIENT_ID") return null
         val challenge = generateCodeChallenge(verifier)
         return AUTH_ENDPOINT.toUri().buildUpon()

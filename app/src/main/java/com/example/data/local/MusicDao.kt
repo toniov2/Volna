@@ -68,6 +68,31 @@ interface MusicDao {
     @Query("UPDATE tracks SET isLiked = :liked WHERE id IN (:trackIds)")
     suspend fun setLikedBatch(trackIds: List<String>, liked: Boolean)
 
+    @Transaction
+    suspend fun updateTracksBatchMetadata(
+        trackIds: List<String>,
+        artist: String?,
+        album: String?,
+        genreTag: String?,
+        artworkUrl: String?
+    ) {
+        val cleanArtist = artist?.trim()?.takeIf { it.isNotBlank() }
+        val cleanAlbum = album?.trim()?.takeIf { it.isNotBlank() }
+        val cleanGenre = genreTag?.trim()?.takeIf { it.isNotBlank() }
+        val cleanArt = artworkUrl?.trim()?.takeIf { it.isNotBlank() }
+        trackIds.forEach { id ->
+            val existing = getTrackById(id) ?: return@forEach
+            updateTrackMetadata(
+                trackId = id,
+                title = existing.title,
+                artist = cleanArtist ?: existing.artist,
+                album = cleanAlbum ?: existing.album,
+                genreTag = cleanGenre ?: existing.genreTag,
+                artworkUrl = cleanArt ?: existing.artworkUrl
+            )
+        }
+    }
+
     @Query("UPDATE tracks SET downloadStatus = :status, downloadProgress = :progress, localCachePath = :cachePath WHERE id = :trackId")
     suspend fun updateDownloadState(
         trackId: String,

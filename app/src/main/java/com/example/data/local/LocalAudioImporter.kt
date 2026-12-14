@@ -8,10 +8,12 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import com.example.data.model.DownloadStatus
 import com.example.data.model.TrackSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -39,7 +41,9 @@ class LocalAudioImporter(private val context: Context) {
 
     suspend fun importAudioFolder(
         treeUri: Uri,
-        existingUris: Set<String> = emptySet()
+        existingUris: Set<String> = emptySet(),
+        excludedFolderHints: Set<String> = emptySet(),
+        scanLrcSidecars: Boolean = true
     ): List<TrackEntity> = withContext(Dispatchers.IO) {
         runCatching {
             context.contentResolver.takePersistableUriPermission(
@@ -48,22 +52,60 @@ class LocalAudioImporter(private val context: Context) {
             )
         }
         val artDir = File(context.filesDir, "local_art").apply { mkdirs() }
-        val collectedUris = mutableListOf<Uri>()
+        val collected = mutableListOf<Pair<Uri, Uri?>>()
+        val lrcByDirAndBase = mutableMapOf<String, Uri>()
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-        scanFolderRecursive(treeUri, rootDocId, collectedUris, depth = 0)
+        scanFolderRecursive(
+            treeUri = treeUri,
+            parentDocId = rootDocId,
+            results = collected,
+            lrcMap = lrcByDirAndBase,
+            excludedHints = excludedFolderHints,
+            depth = 0
+        )
 
-        collectedUris
-            .filter { it.toString() !in existingUris }
-            .mapNotNull { uri -> parseAudioUri(uri, artDir) }
+        collected
+            .filter { (uri, _) -> uri.toString() !in existingUris }
+            .mapNotNull { (uri, _) ->
+                val displayName = queryFileName(uri)
+                val baseName = displayName?.substringBeforeLast('.')?.lowercase(Locale.ROOT)
+                val sidecarLrc = if (scanLrcSidecars && baseName != null) {
+                    lrcByDirAndBase.entries.firstOrNull { (k, _) -> k.endsWith("/$baseName") }?.value
+                } else null
+                val lrcText = sidecarLrc?.let { readLrcText(it) }
+                parseAudioUri(uri, artDir, sidecarLyrics = lrcText)
+            }
+    }
+
+    suspend fun findSidecarLrcForTrack(treeUris: Set<String>, track: TrackEntity): String? = withContext(Dispatchers.IO) {
+        val streamStr = track.streamUri ?: return@withContext null
+        val trackUri = runCatching { streamStr.toUri() }.getOrNull() ?: return@withContext null
+        val displayName = queryFileName(trackUri) ?: return@withContext null
+        val baseName = displayName.substringBeforeLast('.').lowercase(Locale.ROOT)
+        for (treeStr in treeUris) {
+            val treeUri = runCatching { treeStr.toUri() }.getOrNull() ?: continue
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: continue
+            val lrcMap = mutableMapOf<String, Uri>()
+            val collected = mutableListOf<Pair<Uri, Uri?>>()
+            scanFolderRecursive(treeUri, rootDocId, collected, lrcMap, emptySet(), 0)
+            val matched = lrcMap.entries.firstOrNull { (k, _) -> k.endsWith("/$baseName") }?.value
+            if (matched != null) {
+                return@withContext readLrcText(matched)
+            }
+        }
+        null
     }
 
     private fun scanFolderRecursive(
         treeUri: Uri,
         parentDocId: String,
-        results: MutableList<Uri>,
+        results: MutableList<Pair<Uri, Uri?>>,
+        lrcMap: MutableMap<String, Uri>,
+        excludedHints: Set<String>,
         depth: Int
     ) {
-        if (depth > 4 || results.size >= 250) return
+        if (depth > 4 || results.size >= 300) return
+        val normalizedExcluded = excludedHints.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() }
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -81,11 +123,19 @@ class LocalAudioImporter(private val context: Context) {
                     val mime = cursor.getString(mimeIdx).orEmpty()
 
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        scanFolderRecursive(treeUri, docId, results, depth + 1)
+                        val lowerDir = name.lowercase(Locale.ROOT)
+                        val isExcluded = normalizedExcluded.any { hint -> lowerDir.contains(hint) }
+                        if (!isExcluded) {
+                            scanFolderRecursive(treeUri, docId, results, lrcMap, excludedHints, depth + 1)
+                        }
                     } else {
                         val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                        if (mime.startsWith("audio/") || mime == "application/ogg" || ext in supportedExtensions) {
-                            results.add(DocumentsContract.buildDocumentUriUsingTree(treeUri, docId))
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        if (ext == "lrc") {
+                            val base = name.substringBeforeLast('.').lowercase(Locale.ROOT)
+                            lrcMap["$parentDocId/$base"] = docUri
+                        } else if (mime.startsWith("audio/") || mime == "application/ogg" || ext in supportedExtensions) {
+                            results.add(docUri to null)
                         }
                     }
                 }
@@ -93,7 +143,27 @@ class LocalAudioImporter(private val context: Context) {
         }
     }
 
-    private fun parseAudioUri(uri: Uri, artDir: File): TrackEntity? {
+    private fun readLrcText(uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val maxBytes = 131_072
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var totalRead = 0
+                while (totalRead < maxBytes) {
+                    val toRead = (maxBytes - totalRead).coerceAtMost(buffer.size)
+                    val count = stream.read(buffer, 0, toRead)
+                    if (count <= 0) break
+                    out.write(buffer, 0, count)
+                    totalRead += count
+                }
+                val decoded = out.toByteArray().toString(Charsets.UTF_8).trim()
+                decoded.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
+    private fun parseAudioUri(uri: Uri, artDir: File, sidecarLyrics: String? = null): TrackEntity? {
         val trackId = "local_${uri.toString().hashCode().toUInt()}"
         val displayName = queryFileName(uri) ?: "Локальный трек"
         val ext = displayName.substringAfterLast('.', "").uppercase(Locale.ROOT)
@@ -188,7 +258,7 @@ class LocalAudioImporter(private val context: Context) {
             audioFormat = detectedFormat,
             bitrateKbps = bitrateKbps,
             sampleRateHz = sampleRateHz,
-            lyrics = null
+            lyrics = sidecarLyrics
         )
     }
 

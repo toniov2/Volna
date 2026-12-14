@@ -387,7 +387,7 @@ private fun SheetActionPill(
         contentColor = contentColor,
         modifier = modifier
             .height(height)
-            .expressivePressBounce(interactionSource, pressedScale = 0.96f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.04f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
@@ -430,7 +430,7 @@ private fun SheetIconPill(
         contentColor = contentColor,
         modifier = modifier
             .height(54.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 0.94f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.06f)
             .minimumInteractiveComponentSize()
     ) {
         Box(contentAlignment = Alignment.Center) {

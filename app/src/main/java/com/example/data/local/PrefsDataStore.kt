@@ -24,19 +24,97 @@ import kotlinx.coroutines.flow.map
 private val Context.volnaDataStore: DataStore<Preferences> by preferencesDataStore(name = "volna_prefs")
 
 @Immutable
+data class DeviceEqProfile(
+    val deviceName: String,
+    val eqEnabled: Boolean = true,
+    val presetName: String = EqPreset.NORMAL.name,
+    val bandLevelsMillibels: List<Int> = listOf(0, 0, 0, 0, 0),
+    val bassBoostStrength: Int = 0,
+    val loudnessEnabled: Boolean = false,
+    val loudnessGainMb: Int = 400,
+    val virtualizerEnabled: Boolean = false,
+    val virtualizerStrength: Int = 450,
+    val stereoBalance: Float = 0f,
+    val monoAudioEnabled: Boolean = false,
+    val normalizeVolumeEnabled: Boolean = false
+)
+
+fun parseDeviceEqProfilesJson(raw: String): Map<String, DeviceEqProfile> {
+    if (raw.isBlank() || raw == "{}") return emptyMap()
+    return runCatching {
+        val root = org.json.JSONObject(raw)
+        val result = linkedMapOf<String, DeviceEqProfile>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val obj = root.optJSONObject(key) ?: continue
+            val bandsArr = obj.optJSONArray("bands")
+            val bands = if (bandsArr != null && bandsArr.length() > 0) {
+                List(bandsArr.length()) { idx -> bandsArr.optInt(idx, 0) }
+            } else {
+                listOf(0, 0, 0, 0, 0)
+            }
+            result[key] = DeviceEqProfile(
+                deviceName = key,
+                eqEnabled = obj.optBoolean("eqEnabled", true),
+                presetName = obj.optString("preset", EqPreset.NORMAL.name),
+                bandLevelsMillibels = bands,
+                bassBoostStrength = obj.optInt("bass", 0).coerceIn(0, 1000),
+                loudnessEnabled = obj.optBoolean("loudness", false),
+                loudnessGainMb = obj.optInt("loudnessGain", 400).coerceIn(0, 1500),
+                virtualizerEnabled = obj.optBoolean("virtualizer", false),
+                virtualizerStrength = obj.optInt("virtStrength", 450).coerceIn(0, 1000),
+                stereoBalance = obj.optDouble("balance", 0.0).toFloat().coerceIn(-1f, 1f),
+                monoAudioEnabled = obj.optBoolean("mono", false),
+                normalizeVolumeEnabled = obj.optBoolean("normalize", false)
+            )
+        }
+        result
+    }.getOrDefault(emptyMap())
+}
+
+fun serializeDeviceEqProfilesJson(profiles: Map<String, DeviceEqProfile>): String {
+    val root = org.json.JSONObject()
+    profiles.forEach { (key, profile) ->
+        val obj = org.json.JSONObject().apply {
+            put("eqEnabled", profile.eqEnabled)
+            put("preset", profile.presetName)
+            val bandsArr = org.json.JSONArray()
+            profile.bandLevelsMillibels.forEach { bandsArr.put(it) }
+            put("bands", bandsArr)
+            put("bass", profile.bassBoostStrength)
+            put("loudness", profile.loudnessEnabled)
+            put("loudnessGain", profile.loudnessGainMb)
+            put("virtualizer", profile.virtualizerEnabled)
+            put("virtStrength", profile.virtualizerStrength)
+            put("balance", profile.stereoBalance.toDouble())
+            put("mono", profile.monoAudioEnabled)
+            put("normalize", profile.normalizeVolumeEnabled)
+        }
+        root.put(key, obj)
+    }
+    return root.toString()
+}
+
+@Immutable
 data class VolnaSettingsState(
     val offlineOnlyMode: Boolean = false,
     val darkThemePref: String = "system", // "system", "dark", "light"
     val dynamicColorPref: Boolean = true,
+    val accentPalettePreset: String = "dynamic", // "dynamic", "ocean", "emerald", "sunset", "violet"
     val languagePref: String = "ru", // "system", "ru", "en"
-    val blurEnabled: Boolean = false,
+    val blurEnabled: Boolean = true,
     val blurRadiusDp: Float = 24f,
+    val glassOpacity: Float = 0.72f, // 0.45f .. 0.95f
     val miniPlayerLuminousGlow: Boolean = true, // iOS 6 luminous non-transparent frosted dock
     val adaptivePaletteEnabled: Boolean = true,
-    val playerCoverSizeDp: Float = 264f,
+    val frostedPlayerBackdrop: Boolean = true,
+    val playerCoverSizeDp: Float = 340f, // 220f .. 390f
     val animationsLevel: String = "expressive", // "expressive", "standard", "minimal"
     val audioQuality: String = "lossless", // "auto", "normal", "high", "lossless"
     val crossfadeSec: Int = 0, // 0, 2, 4, 6, 8
+    val crossfadeCurve: String = "s_curve", // "s_curve", "linear", "log"
+    val sleepTimerFadeOut: Boolean = true,
     val eqEnabled: Boolean = false,
     val eqPresetName: String = EqPreset.NORMAL.name,
     val bassBoostStrength: Int = 0,
@@ -44,27 +122,67 @@ data class VolnaSettingsState(
     val loudnessGainMb: Int = 400,
     val virtualizerEnabled: Boolean = false,
     val virtualizerStrength: Int = 450,
-    // New DSP & Audio engine settings
+    // DSP & Audio engine settings
     val stereoBalance: Float = 0f, // -1f (L) .. +1f (R)
     val monoAudioEnabled: Boolean = false,
     val normalizeVolumeEnabled: Boolean = false,
     val skipSilenceEnabled: Boolean = false,
     val audioPitch: Float = 1.0f, // 0.75f .. 1.25f
     val skipStepSec: Int = 10, // 5, 10, 15, 30
+    val deviceEqProfilesJson: String = "{}",
     // Listening stats
     val totalListeningMs: Long = 0L,
-    // Music management & auto-scan
+    // Music management & auto-scan (Pixel Player parity)
     val autoScanEnabled: Boolean = true,
     val watchedFolderUris: Set<String> = emptySet(),
+    val excludedFolderHints: Set<String> = emptySet(),
     val hideShortTracksEnabled: Boolean = true,
     val minTrackDurationSec: Int = 15, // 5, 15, 30, 60
+    val minTracksPerAlbum: Int = 1, // 1..5
+    val coverCacheLimitMb: Int = 100, // 25..300 MB
+    val autoScanLrcEnabled: Boolean = true,
     val hideBundledDemoTracks: Boolean = false,
     val librarySortMode: LibrarySortMode = LibrarySortMode.DATE_ADDED,
+    // Playback lifecycle (Pixel Player parity)
+    val keepPlayingOnTaskRemove: Boolean = true,
+    val persistShuffleEnabled: Boolean = true,
+    val showQueueHistory: Boolean = false,
+    val resumeOnHeadphonesReconnect: Boolean = true,
+    // Appearance & navigation bar customization (Pixel Player parity)
+    val smoothCornersEnabled: Boolean = true,
+    val showScrollbar: Boolean = true,
+    val showPlayerFileInfo: Boolean = true,
+    val collageTemplate: String = "cosmic_swirl", // cosmic_swirl, vinyl_stack, wave_mosaic, bento_grid
+    val autoSwitchCollage: Boolean = false,
+    val navBarStyle: String = "pill", // "pill", "default"
+    val navBarCompact: Boolean = false,
+    val navBarCornerRadiusDp: Float = 26f,
+    val immersiveLyricsMode: Boolean = false,
+    val defaultStartTab: String = "home", // "home", "search", "library"
+    val libraryGridFolders: Boolean = false,
     // Behavior, gestures & Bluetooth
     val miniPlayerGesturesEnabled: Boolean = true,
+    val backGestureNavigatesFolders: Boolean = true,
+    val tapBackgroundDismissesPlayer: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val autoPlayOnBluetooth: Boolean = false,
-    val drivingModeEnabled: Boolean = false
+    val drivingModeEnabled: Boolean = false,
+    // Extended Pixel Player & UX customizations
+    val navTransitionStyle: String = "slide", // "slide", "scale", "fade"
+    val playerArtworkStyle: String = "rounded", // "rounded", "vinyl", "circle", "squircle"
+    val lyricsFontSizeScale: Float = 1.0f, // 0.88f, 1.0f, 1.18f
+    val lyricsCentered: Boolean = false,
+    val keepScreenOnInPlayer: Boolean = false,
+    val shakeToSkipEnabled: Boolean = false,
+    val swipeCoverToSkipEnabled: Boolean = true,
+    val showMiniPlayerProgress: Boolean = true,
+    val defaultPlaybackSpeed: Float = 1.0f,
+    // Widget appearance customization
+    val widgetBgPreset: String = "match_app", // "match_app", "obsidian", "ocean", "emerald", "frost"
+    val widgetOpacity: Float = 0.92f, // 0.60f .. 1.0f
+    // Onboarding & custom Spotify Client ID
+    val hasCompletedOnboarding: Boolean = false,
+    val customSpotifyClientId: String = ""
 )
 
 data class PersistedPlaybackSession(
@@ -91,15 +209,20 @@ class PrefsDataStore(private val context: Context) {
         val OFFLINE_ONLY_MODE = booleanPreferencesKey("offline_only_mode")
         val DARK_THEME_PREF = stringPreferencesKey("dark_theme_pref")
         val DYNAMIC_COLOR_PREF = booleanPreferencesKey("dynamic_color_pref")
+        val ACCENT_PALETTE_PRESET = stringPreferencesKey("accent_palette_preset")
         val LANGUAGE_PREF = stringPreferencesKey("language_pref")
         val BLUR_ENABLED = booleanPreferencesKey("blur_enabled")
         val BLUR_RADIUS_DP = floatPreferencesKey("blur_radius_dp")
+        val GLASS_OPACITY = floatPreferencesKey("glass_opacity")
         val MINI_PLAYER_GLOW = booleanPreferencesKey("mini_player_luminous_glow")
         val ADAPTIVE_PALETTE = booleanPreferencesKey("adaptive_palette_enabled")
+        val FROSTED_PLAYER_BACKDROP = booleanPreferencesKey("frosted_player_backdrop")
         val PLAYER_COVER_SIZE_DP = floatPreferencesKey("player_cover_size_dp")
         val ANIMATIONS_LEVEL = stringPreferencesKey("animations_level")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val CROSSFADE_SEC = intPreferencesKey("crossfade_sec")
+        val CROSSFADE_CURVE = stringPreferencesKey("crossfade_curve")
+        val SLEEP_TIMER_FADE_OUT = booleanPreferencesKey("sleep_timer_fade_out")
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val EQ_PRESET_NAME = stringPreferencesKey("eq_preset_name")
         val BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
@@ -113,14 +236,36 @@ class PrefsDataStore(private val context: Context) {
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence_enabled")
         val AUDIO_PITCH = floatPreferencesKey("audio_pitch")
         val SKIP_STEP_SEC = intPreferencesKey("skip_step_sec")
+        val DEVICE_EQ_PROFILES_JSON = stringPreferencesKey("device_eq_profiles_json")
         val TOTAL_LISTENING_MS = longPreferencesKey("total_listening_ms")
         val AUTO_SCAN_ENABLED = booleanPreferencesKey("auto_scan_enabled")
         val WATCHED_FOLDERS = stringSetPreferencesKey("watched_folder_uris")
+        val EXCLUDED_FOLDER_HINTS = stringSetPreferencesKey("excluded_folder_hints")
         val HIDE_SHORT_TRACKS = booleanPreferencesKey("hide_short_tracks")
         val MIN_TRACK_DURATION_SEC = intPreferencesKey("min_track_duration_sec")
+        val MIN_TRACKS_PER_ALBUM = intPreferencesKey("min_tracks_per_album")
+        val COVER_CACHE_LIMIT_MB = intPreferencesKey("cover_cache_limit_mb")
+        val AUTO_SCAN_LRC = booleanPreferencesKey("auto_scan_lrc")
         val HIDE_BUNDLED_DEMO_TRACKS = booleanPreferencesKey("hide_bundled_demo_tracks")
         val LIBRARY_SORT_MODE = stringPreferencesKey("library_sort_mode")
+        val KEEP_PLAYING_ON_TASK_REMOVE = booleanPreferencesKey("keep_playing_on_task_remove")
+        val PERSIST_SHUFFLE = booleanPreferencesKey("persist_shuffle_enabled")
+        val SHOW_QUEUE_HISTORY = booleanPreferencesKey("show_queue_history")
+        val RESUME_ON_HEADPHONES_RECONNECT = booleanPreferencesKey("resume_on_headphones_reconnect")
+        val SMOOTH_CORNERS = booleanPreferencesKey("smooth_corners_enabled")
+        val SHOW_SCROLLBAR = booleanPreferencesKey("show_scrollbar")
+        val SHOW_PLAYER_FILE_INFO = booleanPreferencesKey("show_player_file_info")
+        val COLLAGE_TEMPLATE = stringPreferencesKey("collage_template")
+        val AUTO_SWITCH_COLLAGE = booleanPreferencesKey("auto_switch_collage")
+        val NAV_BAR_STYLE = stringPreferencesKey("nav_bar_style")
+        val NAV_BAR_COMPACT = booleanPreferencesKey("nav_bar_compact")
+        val NAV_BAR_CORNER_RADIUS_DP = floatPreferencesKey("nav_bar_corner_radius_dp")
+        val IMMERSIVE_LYRICS_MODE = booleanPreferencesKey("immersive_lyrics_mode")
+        val DEFAULT_START_TAB = stringPreferencesKey("default_start_tab")
+        val LIBRARY_GRID_FOLDERS = booleanPreferencesKey("library_grid_folders")
         val MINI_PLAYER_GESTURES = booleanPreferencesKey("mini_player_gestures")
+        val BACK_GESTURE_FOLDERS = booleanPreferencesKey("back_gesture_navigates_folders")
+        val TAP_BG_DISMISS_PLAYER = booleanPreferencesKey("tap_background_dismisses_player")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val AUTO_PLAY_BT = booleanPreferencesKey("auto_play_on_bluetooth")
         val DRIVING_MODE = booleanPreferencesKey("driving_mode_enabled")
@@ -133,23 +278,49 @@ class PrefsDataStore(private val context: Context) {
         val LAST_REPEAT = stringPreferencesKey("last_repeat")
         val LAST_SPEED = floatPreferencesKey("last_speed")
         val BOOKMARKS_SET = stringSetPreferencesKey("track_bookmarks_v1")
+        val NAV_TRANSITION_STYLE = stringPreferencesKey("nav_transition_style")
+        val PLAYER_ARTWORK_STYLE = stringPreferencesKey("player_artwork_style")
+        val LYRICS_FONT_SIZE_SCALE = floatPreferencesKey("lyrics_font_size_scale")
+        val LYRICS_CENTERED = booleanPreferencesKey("lyrics_centered")
+        val KEEP_SCREEN_ON_IN_PLAYER = booleanPreferencesKey("keep_screen_on_in_player")
+        val SHAKE_TO_SKIP = booleanPreferencesKey("shake_to_skip_enabled")
+        val SWIPE_COVER_TO_SKIP = booleanPreferencesKey("swipe_cover_to_skip_enabled")
+        val SHOW_MINI_PLAYER_PROGRESS = booleanPreferencesKey("show_mini_player_progress")
+        val DEFAULT_PLAYBACK_SPEED = floatPreferencesKey("default_playback_speed")
+        val WIDGET_BG_PRESET = stringPreferencesKey("widget_bg_preset")
+        val WIDGET_OPACITY = floatPreferencesKey("widget_opacity")
+        val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+        val CUSTOM_SPOTIFY_CLIENT_ID = stringPreferencesKey("custom_spotify_client_id")
+    }
+
+    private fun resolveEffectiveClientId(customId: String?): String {
+        val cleaned = customId?.trim().orEmpty()
+        return if (cleaned.isNotBlank()) cleaned else BuildConfig.SPOTIFY_CLIENT_ID
+    }
+
+    companion object {
+        fun isValidClientId(id: String): Boolean =
+            id.isNotBlank() && id != "YOUR_SPOTIFY_CLIENT_ID"
     }
 
     val isClientIdConfigured: Boolean
-        get() {
-            val id = BuildConfig.SPOTIFY_CLIENT_ID
-            return id.isNotBlank() && id != "YOUR_SPOTIFY_CLIENT_ID"
-        }
+        get() = isValidClientId(BuildConfig.SPOTIFY_CLIENT_ID)
+
+    suspend fun getEffectiveSpotifyClientId(): String {
+        val prefs = context.volnaDataStore.data.first()
+        return resolveEffectiveClientId(prefs[Keys.CUSTOM_SPOTIFY_CLIENT_ID])
+    }
 
     val authStateFlow: Flow<SpotifyAuthState> = context.volnaDataStore.data.map { prefs ->
         val token = prefs[Keys.ACCESS_TOKEN]
+        val effectiveId = resolveEffectiveClientId(prefs[Keys.CUSTOM_SPOTIFY_CLIENT_ID])
         SpotifyAuthState(
             isConnected = !token.isNullOrBlank(),
             userDisplayName = prefs[Keys.USER_NAME],
             userEmail = prefs[Keys.USER_EMAIL],
             userAvatarUrl = prefs[Keys.USER_AVATAR],
             expiresAtEpochMs = prefs[Keys.EXPIRES_AT_MS] ?: 0L,
-            isClientIdConfigured = isClientIdConfigured
+            isClientIdConfigured = isValidClientId(effectiveId)
         )
     }
 
@@ -158,19 +329,27 @@ class PrefsDataStore(private val context: Context) {
             LibrarySortMode.valueOf(prefs[Keys.LIBRARY_SORT_MODE] ?: LibrarySortMode.DATE_ADDED.name)
         }.getOrDefault(LibrarySortMode.DATE_ADDED)
 
+        val rawTransition = prefs[Keys.NAV_TRANSITION_STYLE] ?: "slide"
+        val normalizedTransition = if (rawTransition == "turn") "slide" else rawTransition
+
         VolnaSettingsState(
             offlineOnlyMode = prefs[Keys.OFFLINE_ONLY_MODE] ?: false,
             darkThemePref = prefs[Keys.DARK_THEME_PREF] ?: "system",
             dynamicColorPref = prefs[Keys.DYNAMIC_COLOR_PREF] ?: true,
+            accentPalettePreset = prefs[Keys.ACCENT_PALETTE_PRESET] ?: "dynamic",
             languagePref = prefs[Keys.LANGUAGE_PREF] ?: "ru",
-            blurEnabled = prefs[Keys.BLUR_ENABLED] ?: false,
+            blurEnabled = prefs[Keys.BLUR_ENABLED] ?: true,
             blurRadiusDp = (prefs[Keys.BLUR_RADIUS_DP] ?: 24f).coerceIn(8f, 48f),
+            glassOpacity = (prefs[Keys.GLASS_OPACITY] ?: 0.72f).coerceIn(0.45f, 0.95f),
             miniPlayerLuminousGlow = prefs[Keys.MINI_PLAYER_GLOW] ?: true,
             adaptivePaletteEnabled = prefs[Keys.ADAPTIVE_PALETTE] ?: true,
-            playerCoverSizeDp = (prefs[Keys.PLAYER_COVER_SIZE_DP] ?: 264f).coerceIn(180f, 320f),
+            frostedPlayerBackdrop = prefs[Keys.FROSTED_PLAYER_BACKDROP] ?: true,
+            playerCoverSizeDp = (prefs[Keys.PLAYER_COVER_SIZE_DP] ?: 340f).coerceIn(220f, 390f),
             animationsLevel = prefs[Keys.ANIMATIONS_LEVEL] ?: "expressive",
             audioQuality = prefs[Keys.AUDIO_QUALITY] ?: "lossless",
             crossfadeSec = (prefs[Keys.CROSSFADE_SEC] ?: 0).coerceIn(0, 8),
+            crossfadeCurve = prefs[Keys.CROSSFADE_CURVE] ?: "s_curve",
+            sleepTimerFadeOut = prefs[Keys.SLEEP_TIMER_FADE_OUT] ?: true,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
             eqPresetName = prefs[Keys.EQ_PRESET_NAME] ?: EqPreset.NORMAL.name,
             bassBoostStrength = (prefs[Keys.BASS_BOOST_STRENGTH] ?: 0).coerceIn(0, 1000),
@@ -184,17 +363,52 @@ class PrefsDataStore(private val context: Context) {
             skipSilenceEnabled = prefs[Keys.SKIP_SILENCE] ?: false,
             audioPitch = (prefs[Keys.AUDIO_PITCH] ?: 1.0f).coerceIn(0.75f, 1.25f),
             skipStepSec = (prefs[Keys.SKIP_STEP_SEC] ?: 10).coerceIn(5, 30),
+            deviceEqProfilesJson = prefs[Keys.DEVICE_EQ_PROFILES_JSON] ?: "{}",
             totalListeningMs = (prefs[Keys.TOTAL_LISTENING_MS] ?: 0L).coerceAtLeast(0L),
             autoScanEnabled = prefs[Keys.AUTO_SCAN_ENABLED] ?: true,
             watchedFolderUris = prefs[Keys.WATCHED_FOLDERS] ?: emptySet(),
+            excludedFolderHints = prefs[Keys.EXCLUDED_FOLDER_HINTS] ?: emptySet(),
             hideShortTracksEnabled = prefs[Keys.HIDE_SHORT_TRACKS] ?: true,
             minTrackDurationSec = (prefs[Keys.MIN_TRACK_DURATION_SEC] ?: 15).coerceIn(3, 120),
+            minTracksPerAlbum = (prefs[Keys.MIN_TRACKS_PER_ALBUM] ?: 1).coerceIn(1, 5),
+            coverCacheLimitMb = (prefs[Keys.COVER_CACHE_LIMIT_MB] ?: 100).coerceIn(25, 300),
+            autoScanLrcEnabled = prefs[Keys.AUTO_SCAN_LRC] ?: true,
             hideBundledDemoTracks = prefs[Keys.HIDE_BUNDLED_DEMO_TRACKS] ?: false,
             librarySortMode = sortMode,
+            keepPlayingOnTaskRemove = prefs[Keys.KEEP_PLAYING_ON_TASK_REMOVE] ?: true,
+            persistShuffleEnabled = prefs[Keys.PERSIST_SHUFFLE] ?: true,
+            showQueueHistory = prefs[Keys.SHOW_QUEUE_HISTORY] ?: false,
+            resumeOnHeadphonesReconnect = prefs[Keys.RESUME_ON_HEADPHONES_RECONNECT] ?: true,
+            smoothCornersEnabled = prefs[Keys.SMOOTH_CORNERS] ?: true,
+            showScrollbar = prefs[Keys.SHOW_SCROLLBAR] ?: true,
+            showPlayerFileInfo = prefs[Keys.SHOW_PLAYER_FILE_INFO] ?: true,
+            collageTemplate = prefs[Keys.COLLAGE_TEMPLATE] ?: "cosmic_swirl",
+            autoSwitchCollage = prefs[Keys.AUTO_SWITCH_COLLAGE] ?: false,
+            navBarStyle = prefs[Keys.NAV_BAR_STYLE] ?: "pill",
+            navBarCompact = prefs[Keys.NAV_BAR_COMPACT] ?: false,
+            navBarCornerRadiusDp = (prefs[Keys.NAV_BAR_CORNER_RADIUS_DP] ?: 26f).coerceIn(12f, 34f),
+            immersiveLyricsMode = prefs[Keys.IMMERSIVE_LYRICS_MODE] ?: false,
+            defaultStartTab = prefs[Keys.DEFAULT_START_TAB] ?: "home",
+            libraryGridFolders = prefs[Keys.LIBRARY_GRID_FOLDERS] ?: false,
             miniPlayerGesturesEnabled = prefs[Keys.MINI_PLAYER_GESTURES] ?: true,
+            backGestureNavigatesFolders = prefs[Keys.BACK_GESTURE_FOLDERS] ?: true,
+            tapBackgroundDismissesPlayer = prefs[Keys.TAP_BG_DISMISS_PLAYER] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
             autoPlayOnBluetooth = prefs[Keys.AUTO_PLAY_BT] ?: false,
-            drivingModeEnabled = prefs[Keys.DRIVING_MODE] ?: false
+            drivingModeEnabled = prefs[Keys.DRIVING_MODE] ?: false,
+            navTransitionStyle = normalizedTransition,
+            playerArtworkStyle = prefs[Keys.PLAYER_ARTWORK_STYLE] ?: "rounded",
+            lyricsFontSizeScale = (prefs[Keys.LYRICS_FONT_SIZE_SCALE] ?: 1.0f).coerceIn(0.82f, 1.25f),
+            lyricsCentered = prefs[Keys.LYRICS_CENTERED] ?: false,
+            keepScreenOnInPlayer = prefs[Keys.KEEP_SCREEN_ON_IN_PLAYER] ?: false,
+            shakeToSkipEnabled = prefs[Keys.SHAKE_TO_SKIP] ?: false,
+            swipeCoverToSkipEnabled = prefs[Keys.SWIPE_COVER_TO_SKIP] ?: true,
+            showMiniPlayerProgress = prefs[Keys.SHOW_MINI_PLAYER_PROGRESS] ?: true,
+            defaultPlaybackSpeed = (prefs[Keys.DEFAULT_PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            widgetBgPreset = prefs[Keys.WIDGET_BG_PRESET] ?: "match_app",
+            widgetOpacity = (prefs[Keys.WIDGET_OPACITY] ?: 0.92f).coerceIn(0.60f, 1.0f),
+            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
+            customSpotifyClientId = prefs[Keys.CUSTOM_SPOTIFY_CLIENT_ID] ?: ""
         )
     }
 
@@ -305,8 +519,62 @@ class PrefsDataStore(private val context: Context) {
         context.volnaDataStore.edit { it[Keys.ADAPTIVE_PALETTE] = enabled }
     }
 
+    suspend fun setFrostedPlayerBackdrop(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.FROSTED_PLAYER_BACKDROP] = enabled }
+    }
+
     suspend fun setPlayerCoverSizeDp(sizeDp: Float) {
-        context.volnaDataStore.edit { it[Keys.PLAYER_COVER_SIZE_DP] = sizeDp.coerceIn(180f, 320f) }
+        context.volnaDataStore.edit { it[Keys.PLAYER_COVER_SIZE_DP] = sizeDp.coerceIn(220f, 390f) }
+    }
+
+    suspend fun setAccentPalettePreset(preset: String) {
+        context.volnaDataStore.edit { it[Keys.ACCENT_PALETTE_PRESET] = preset }
+    }
+
+    suspend fun setGlassOpacity(opacity: Float) {
+        context.volnaDataStore.edit { it[Keys.GLASS_OPACITY] = opacity.coerceIn(0.45f, 0.95f) }
+    }
+
+    suspend fun setWidgetBgPreset(preset: String) {
+        context.volnaDataStore.edit { it[Keys.WIDGET_BG_PRESET] = preset }
+    }
+
+    suspend fun setWidgetOpacity(opacity: Float) {
+        context.volnaDataStore.edit { it[Keys.WIDGET_OPACITY] = opacity.coerceIn(0.60f, 1.0f) }
+    }
+
+    suspend fun setHasCompletedOnboarding(completed: Boolean) {
+        context.volnaDataStore.edit { it[Keys.HAS_COMPLETED_ONBOARDING] = completed }
+    }
+
+    suspend fun setCustomSpotifyClientId(clientId: String) {
+        context.volnaDataStore.edit { it[Keys.CUSTOM_SPOTIFY_CLIENT_ID] = clientId.trim() }
+    }
+
+    suspend fun setCrossfadeCurve(curve: String) {
+        context.volnaDataStore.edit { it[Keys.CROSSFADE_CURVE] = curve }
+    }
+
+    suspend fun setSleepTimerFadeOut(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SLEEP_TIMER_FADE_OUT] = enabled }
+    }
+
+    suspend fun saveDeviceEqProfile(profile: DeviceEqProfile) {
+        val cleanName = profile.deviceName.trim()
+        if (cleanName.isBlank()) return
+        context.volnaDataStore.edit { prefs ->
+            val current = parseDeviceEqProfilesJson(prefs[Keys.DEVICE_EQ_PROFILES_JSON] ?: "{}").toMutableMap()
+            current[cleanName] = profile.copy(deviceName = cleanName)
+            prefs[Keys.DEVICE_EQ_PROFILES_JSON] = serializeDeviceEqProfilesJson(current)
+        }
+    }
+
+    suspend fun removeDeviceEqProfile(deviceName: String) {
+        context.volnaDataStore.edit { prefs ->
+            val current = parseDeviceEqProfilesJson(prefs[Keys.DEVICE_EQ_PROFILES_JSON] ?: "{}").toMutableMap()
+            current.remove(deviceName)
+            prefs[Keys.DEVICE_EQ_PROFILES_JSON] = serializeDeviceEqProfilesJson(current)
+        }
     }
 
     suspend fun setAnimationsLevel(level: String) {
@@ -393,6 +661,138 @@ class PrefsDataStore(private val context: Context) {
 
     suspend fun setDrivingModeEnabled(enabled: Boolean) {
         context.volnaDataStore.edit { it[Keys.DRIVING_MODE] = enabled }
+    }
+
+    suspend fun addExcludedFolderHint(hint: String) {
+        val cleaned = hint.trim()
+        if (cleaned.isBlank()) return
+        context.volnaDataStore.edit { prefs ->
+            val current = prefs[Keys.EXCLUDED_FOLDER_HINTS] ?: emptySet()
+            prefs[Keys.EXCLUDED_FOLDER_HINTS] = current + cleaned
+        }
+    }
+
+    suspend fun removeExcludedFolderHint(hint: String) {
+        context.volnaDataStore.edit { prefs ->
+            val current = prefs[Keys.EXCLUDED_FOLDER_HINTS] ?: emptySet()
+            prefs[Keys.EXCLUDED_FOLDER_HINTS] = current - hint
+        }
+    }
+
+    suspend fun setMinTracksPerAlbum(count: Int) {
+        context.volnaDataStore.edit { it[Keys.MIN_TRACKS_PER_ALBUM] = count.coerceIn(1, 5) }
+    }
+
+    suspend fun setCoverCacheLimitMb(mb: Int) {
+        context.volnaDataStore.edit { it[Keys.COVER_CACHE_LIMIT_MB] = mb.coerceIn(25, 300) }
+    }
+
+    suspend fun setAutoScanLrcEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.AUTO_SCAN_LRC] = enabled }
+    }
+
+    suspend fun setKeepPlayingOnTaskRemove(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.KEEP_PLAYING_ON_TASK_REMOVE] = enabled }
+    }
+
+    suspend fun setPersistShuffleEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.PERSIST_SHUFFLE] = enabled }
+    }
+
+    suspend fun setShowQueueHistory(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHOW_QUEUE_HISTORY] = enabled }
+    }
+
+    suspend fun setResumeOnHeadphonesReconnect(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.RESUME_ON_HEADPHONES_RECONNECT] = enabled }
+    }
+
+    suspend fun setSmoothCornersEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SMOOTH_CORNERS] = enabled }
+    }
+
+    suspend fun setShowScrollbar(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHOW_SCROLLBAR] = enabled }
+    }
+
+    suspend fun setShowPlayerFileInfo(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHOW_PLAYER_FILE_INFO] = enabled }
+    }
+
+    suspend fun setCollageTemplate(template: String) {
+        context.volnaDataStore.edit { it[Keys.COLLAGE_TEMPLATE] = template }
+    }
+
+    suspend fun setAutoSwitchCollage(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.AUTO_SWITCH_COLLAGE] = enabled }
+    }
+
+    suspend fun setNavBarStyle(style: String) {
+        context.volnaDataStore.edit { it[Keys.NAV_BAR_STYLE] = style }
+    }
+
+    suspend fun setNavBarCompact(compact: Boolean) {
+        context.volnaDataStore.edit { it[Keys.NAV_BAR_COMPACT] = compact }
+    }
+
+    suspend fun setNavBarCornerRadiusDp(radiusDp: Float) {
+        context.volnaDataStore.edit { it[Keys.NAV_BAR_CORNER_RADIUS_DP] = radiusDp.coerceIn(12f, 34f) }
+    }
+
+    suspend fun setImmersiveLyricsMode(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.IMMERSIVE_LYRICS_MODE] = enabled }
+    }
+
+    suspend fun setDefaultStartTab(tab: String) {
+        context.volnaDataStore.edit { it[Keys.DEFAULT_START_TAB] = tab }
+    }
+
+    suspend fun setLibraryGridFolders(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.LIBRARY_GRID_FOLDERS] = enabled }
+    }
+
+    suspend fun setBackGestureNavigatesFolders(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.BACK_GESTURE_FOLDERS] = enabled }
+    }
+
+    suspend fun setTapBackgroundDismissesPlayer(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.TAP_BG_DISMISS_PLAYER] = enabled }
+    }
+
+    suspend fun setNavTransitionStyle(style: String) {
+        context.volnaDataStore.edit { it[Keys.NAV_TRANSITION_STYLE] = style }
+    }
+
+    suspend fun setPlayerArtworkStyle(style: String) {
+        context.volnaDataStore.edit { it[Keys.PLAYER_ARTWORK_STYLE] = style }
+    }
+
+    suspend fun setLyricsFontSizeScale(scale: Float) {
+        context.volnaDataStore.edit { it[Keys.LYRICS_FONT_SIZE_SCALE] = scale.coerceIn(0.82f, 1.25f) }
+    }
+
+    suspend fun setLyricsCentered(centered: Boolean) {
+        context.volnaDataStore.edit { it[Keys.LYRICS_CENTERED] = centered }
+    }
+
+    suspend fun setKeepScreenOnInPlayer(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.KEEP_SCREEN_ON_IN_PLAYER] = enabled }
+    }
+
+    suspend fun setShakeToSkipEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHAKE_TO_SKIP] = enabled }
+    }
+
+    suspend fun setSwipeCoverToSkipEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SWIPE_COVER_TO_SKIP] = enabled }
+    }
+
+    suspend fun setShowMiniPlayerProgress(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHOW_MINI_PLAYER_PROGRESS] = enabled }
+    }
+
+    suspend fun setDefaultPlaybackSpeed(speed: Float) {
+        context.volnaDataStore.edit { it[Keys.DEFAULT_PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
     }
 
     suspend fun addListeningTimeMs(deltaMs: Long) {

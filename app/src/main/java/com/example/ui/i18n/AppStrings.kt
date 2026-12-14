@@ -304,6 +304,8 @@ interface AppStrings {
     val miniLuminousGlowSub: String
     val adaptivePaletteTitle: String
     val adaptivePaletteSub: String
+    val settingsFrostedPlayerTitle: String
+    val settingsFrostedPlayerSub: String
     val autoPlayBtTitle: String
     val autoPlayBtSub: String
     val drivingModeTitle: String
@@ -379,6 +381,177 @@ interface AppStrings {
     val wrappedPersonaMelomanDesc: String
     val wrappedShareBtn: String
     val wrappedEmptyHint: String
+
+    // Synced Lyrics & Split Screen (Pixel Player + Spotify Landscape)
+    val lyricsModeSynced: String
+    val lyricsModeStatic: String
+    val lyricsImmersiveTitle: String
+    val lyricsImmersiveSub: String
+    val lyricsImmersiveOn: String
+    val lyricsImmersiveOff: String
+    val splitPlayerDockCd: String
+    val splitPlayerExpandCd: String
+
+    // Extended Pixel Player Settings Categories & Controls
+    val settingsCatCapabilitiesTitle: String
+    val settingsCatCapabilitiesSub: String
+    val settingsExcludedFoldersTitle: String
+    val settingsExcludedFoldersSub: String
+    val settingsAddHintPlaceholder: String
+    val settingsMinTracksAlbumTitle: String
+    val settingsMinTracksAlbumSub: String
+    val settingsCoverCacheLimitTitle: String
+    val settingsCoverCacheLimitSub: String
+    val settingsAutoScanLrcTitle: String
+    val settingsAutoScanLrcSub: String
+    val settingsRescanAllBtn: String
+    val settingsRebuildDbBtn: String
+    val settingsKeepPlayingTaskTitle: String
+    val settingsKeepPlayingTaskSub: String
+    val settingsBatteryOptTitle: String
+    val settingsBatteryOptSub: String
+    val settingsBatteryOptBtn: String
+    val settingsPersistShuffleTitle: String
+    val settingsPersistShuffleSub: String
+    val settingsQueueHistoryTitle: String
+    val settingsQueueHistorySub: String
+    val settingsResumeBtReconnectTitle: String
+    val settingsResumeBtReconnectSub: String
+    val settingsSmoothCornersTitle: String
+    val settingsSmoothCornersSub: String
+    val settingsShowScrollbarTitle: String
+    val settingsShowScrollbarSub: String
+    val settingsPlayerFileInfoTitle: String
+    val settingsPlayerFileInfoSub: String
+    val settingsCollageTemplateTitle: String
+    val settingsCollageTemplateSub: String
+    val settingsAutoSwitchCollageTitle: String
+    val settingsAutoSwitchCollageSub: String
+    val collageCosmicSwirl: String
+    val collageVinylStack: String
+    val collageWaveMosaic: String
+    val collageBentoGrid: String
+    val settingsNavBarStyleTitle: String
+    val settingsNavBarStylePill: String
+    val settingsNavBarStyleDefault: String
+    val settingsNavBarCompactTitle: String
+    val settingsNavBarCompactSub: String
+    val settingsNavBarRadiusTitle: String
+    val settingsDefaultStartTabTitle: String
+    val settingsLibraryGridFoldersTitle: String
+    val settingsLibraryGridFoldersSub: String
+    val settingsBackGestureFoldersTitle: String
+    val settingsBackGestureFoldersSub: String
+    val settingsTapBgDismissTitle: String
+    val settingsTapBgDismissSub: String
+    val settingsCapabilitiesOutputs: String
+    val settingsCapabilitiesCodecs: String
+    val settingsCapabilitiesSpatial: String
+    val settingsCapabilitiesHardware: String
+    val settingsCapabilitiesSoftware: String
+    val settingsCapabilitiesRefreshBtn: String
+    val settingsNavTransitionTitle: String
+    val settingsNavTransitionSub: String
+    val navTransitionFade: String
+    val navTransitionSlide: String
+    val navTransitionScale: String
+    val settingsCoverStyleTitle: String
+    val settingsCoverStyleSub: String
+    val coverStyleRounded: String
+    val coverStyleVinyl: String
+    val coverStyleCircle: String
+    val coverStyleSquircle: String
+    val settingsLyricsFontTitle: String
+    val settingsLyricsFontSmall: String
+    val settingsLyricsFontNormal: String
+    val settingsLyricsFontLarge: String
+    val settingsLyricsCenteredTitle: String
+    val settingsLyricsCenteredSub: String
+    val settingsMiniProgressTitle: String
+    val settingsMiniProgressSub: String
+    val settingsKeepScreenOnTitle: String
+    val settingsKeepScreenOnSub: String
+    val settingsDefaultSpeedTitle: String
+    val settingsShakeToSkipTitle: String
+    val settingsShakeToSkipSub: String
+    val settingsSwipeCoverSkipTitle: String
+    val settingsSwipeCoverSkipSub: String
+    val settingsClearHistoryTitle: String
+    val settingsClearHistorySub: String
+    val settingsClearHistoryBtn: String
+    val settingsResetDspBtn: String
+    val settingsResetDspSub: String
+    val lyricsJumpToActiveBtn: String
+    val settingsAccentPaletteTitle: String
+    val settingsAccentPaletteSub: String
+    val paletteDynamic: String
+    val paletteOcean: String
+    val paletteEmerald: String
+    val paletteSunset: String
+    val paletteViolet: String
+    val settingsGlassOpacityTitle: String
+    val settingsGlassOpacitySub: String
+    val settingsWidgetAppearanceTitle: String
+    val settingsWidgetAppearanceSub: String
+    val widgetMatchApp: String
+    val widgetObsidian: String
+    val widgetOcean: String
+    val widgetEmerald: String
+    val widgetFrost: String
+    val settingsWidgetOpacityLabel: String
+    val settingsCrossfadeCurveTitle: String
+    val crossfadeCurveSCurve: String
+    val crossfadeCurveLinear: String
+    val crossfadeCurveLog: String
+    val sleepTimerFadeOutTitle: String
+    val sleepTimerFadeOutSub: String
+    val eqDeviceProfilesTitle: String
+    val eqSaveForDeviceBtn: String
+    val eqProfileSavedBadge: String
+    val eqDeleteProfileCd: String
+    val batchEditTagsTitle: String
+    val batchEditTagsSub: String
+    val batchEditApplyBtn: String
+    val batchEditKeepHint: String
+    val versionDialogTitle: String
+    val versionBuildLabel: String
+    val versionEngineLabel: String
+    val versionOkBtn: String
+    val wrappedDismissCd: String
+    val abLoopSetABtn: String
+    val abLoopSetBBtn: String
+    val abLoopActiveBtn: String
+    val abLoopClearCd: String
+    val appBetaBadge: String
+    val onboardingTitle: String
+    val onboardingSubtitle: String
+    val onboardingLocalTitle: String
+    val onboardingLocalSub: String
+    val onboardingSpotifyTitle: String
+    val onboardingSpotifySub: String
+    val onboardingClientIdLabel: String
+    val onboardingClientIdHint: String
+    val onboardingRedirectHint: String
+    val onboardingSaveIdBtn: String
+    val onboardingClearIdBtn: String
+    val onboardingSkipBtn: String
+    val onboardingStartBtn: String
+    val settingsCustomClientIdTitle: String
+    val settingsCustomClientIdSub: String
+    val settingsOpenWelcomeBtn: String
+    val settingsOpenWelcomeSub: String
+    val settingsSecScanning: String
+    val settingsSecFilters: String
+    val settingsSecTheme: String
+    val settingsSecNavigation: String
+    val settingsSecCollage: String
+    val settingsSecGlassLyrics: String
+    val settingsSecPlaybackAudio: String
+    val settingsSecPlaybackQueue: String
+    val settingsSecPlaybackDsp: String
+    val settingsSecBehaviorControls: String
+    val wrappedPillTitle: String
+    val dailyMixShuffleCd: String
 
     fun wrappedMonthName(monthOneBased: Int): String = if (isEnglish) {
         when (monthOneBased) {
@@ -682,6 +855,8 @@ object RussianStrings : AppStrings {
     override val miniLuminousGlowSub: String = "Плотный фрост-эффект в стиле iPhone 6 без просвечивания текста"
     override val adaptivePaletteTitle: String = "Палитра от обложки"
     override val adaptivePaletteSub: String = "Адаптивная подсветка плеера под цвета текущего трека"
+    override val settingsFrostedPlayerTitle: String = "Размытый фон обложки в плеере"
+    override val settingsFrostedPlayerSub: String = "Мягкое стекло и оттенки обложки за полноэкранным плеером"
     override val autoPlayBtTitle: String = "Автозапуск по Bluetooth"
     override val autoPlayBtSub: String = "Продолжать музыку при подключении наушников"
     override val drivingModeTitle: String = "Режим вождения / Фокус"
@@ -755,6 +930,173 @@ object RussianStrings : AppStrings {
     override val wrappedPersonaMelomanDesc: String = "Ваша коллекция объединяет разные жанры и настроения."
     override val wrappedShareBtn: String = "Поделиться итогами"
     override val wrappedEmptyHint: String = "Послушайте несколько треков, чтобы собрать персональные итоги года!"
+    override val lyricsModeSynced: String = "Синхронизированный"
+    override val lyricsModeStatic: String = "Статический"
+    override val lyricsImmersiveTitle: String = "Иммерсивный режим текста"
+    override val lyricsImmersiveSub: String = "Скрывать верхнюю панель и кнопки при нажатии на текст"
+    override val lyricsImmersiveOn: String = "Полный экран"
+    override val lyricsImmersiveOff: String = "Обычный"
+    override val splitPlayerDockCd: String = "Скрыть боковой плеер"
+    override val splitPlayerExpandCd: String = "Открыть плеер на весь экран"
+    override val settingsCatCapabilitiesTitle: String = "Возможности устройства"
+    override val settingsCatCapabilitiesSub: String = "Вывод звука, частоты ЦАП, Spatializer и аппаратные кодеки"
+    override val settingsExcludedFoldersTitle: String = "Исключённые папки"
+    override val settingsExcludedFoldersSub: String = "Пропускать папки, имена которых содержат эти слова"
+    override val settingsAddHintPlaceholder: String = "Например: Ringtones, Alarms"
+    override val settingsMinTracksAlbumTitle: String = "Минимум треков в альбоме"
+    override val settingsMinTracksAlbumSub: String = "Скрывать мелкие синглы во вкладке «Альбомы»"
+    override val settingsCoverCacheLimitTitle: String = "Лимит кэша обложек"
+    override val settingsCoverCacheLimitSub: String = "Максимальный объём дискового кэша изображений"
+    override val settingsAutoScanLrcTitle: String = "Автопоиск .lrc текстов"
+    override val settingsAutoScanLrcSub: String = "Подхватывать файлы синхронизации .lrc рядом с треками"
+    override val settingsRescanAllBtn: String = "Пересканировать и .lrc"
+    override val settingsRebuildDbBtn: String = "Очистить битые пути БД"
+    override val settingsKeepPlayingTaskTitle: String = "Не выключать при смахивании"
+    override val settingsKeepPlayingTaskSub: String = "Продолжать воспроизведение, если закрыть приложение в недавних"
+    override val settingsBatteryOptTitle: String = "Фоновая работа и батарея"
+    override val settingsBatteryOptSub: String = "Отключите ограничения батареи, чтобы система не прерывала звук"
+    override val settingsBatteryOptBtn: String = "Настройки"
+    override val settingsPersistShuffleTitle: String = "Сохранять Shuffle между сессиями"
+    override val settingsPersistShuffleSub: String = "Запоминать режим перемешивания при следующем запуске"
+    override val settingsQueueHistoryTitle: String = "Показывать историю очереди"
+    override val settingsQueueHistorySub: String = "Отображать уже проигранные треки вверху очереди"
+    override val settingsResumeBtReconnectTitle: String = "Пауза и возврат для наушников"
+    override val settingsResumeBtReconnectSub: String = "Учитывать повторное подключение Bluetooth-гарнитуры"
+    override val settingsSmoothCornersTitle: String = "Скруглённые углы (Smooth)"
+    override val settingsSmoothCornersSub: String = "Выразительные мягкие скругления карточек и обложек"
+    override val settingsShowScrollbarTitle: String = "Полоса прокрутки списков"
+    override val settingsShowScrollbarSub: String = "Быстрый индикатор позиции в длинных списках медиатеки"
+    override val settingsPlayerFileInfoTitle: String = "Инфо о кодеке в плеере"
+    override val settingsPlayerFileInfoSub: String = "Показывать формат, частоту и битрейт под названием трека"
+    override val settingsCollageTemplateTitle: String = "Шаблон коллажа на Главной"
+    override val settingsCollageTemplateSub: String = "Стиль художественного блока обложек наверху"
+    override val settingsAutoSwitchCollageTitle: String = "Смена коллажа при запуске"
+    override val settingsAutoSwitchCollageSub: String = "Автоматически подбирать настроение коллажа под время суток"
+    override val collageCosmicSwirl: String = "Космический вихрь"
+    override val collageVinylStack: String = "Виниловый стек"
+    override val collageWaveMosaic: String = "Морская мозаика"
+    override val collageBentoGrid: String = "Bento-сетка"
+    override val settingsNavBarStyleTitle: String = "Стиль панели навигации"
+    override val settingsNavBarStylePill: String = "Парящая капсула"
+    override val settingsNavBarStyleDefault: String = "Классическая"
+    override val settingsNavBarCompactTitle: String = "Компактная панель навигации"
+    override val settingsNavBarCompactSub: String = "Уменьшенная высота нижней панели на телефонах и планшетах"
+    override val settingsNavBarRadiusTitle: String = "Скругление углов панели"
+    override val settingsDefaultStartTabTitle: String = "Стартовая вкладка"
+    override val settingsLibraryGridFoldersTitle: String = "Сетка папок в Медиатеке"
+    override val settingsLibraryGridFoldersSub: String = "Показывать вкладку «Папки» карточками в 2–3 колонки"
+    override val settingsBackGestureFoldersTitle: String = "Жест «Назад» внутри Медиатеки"
+    override val settingsBackGestureFoldersSub: String = "Возвращаться к вкладке «Плейлисты» вместо сворачивания"
+    override val settingsTapBgDismissTitle: String = "Тап по фону сворачивает плеер"
+    override val settingsTapBgDismissSub: String = "Закрывать развёрнутый плеер касанием затемнённой области"
+    override val settingsCapabilitiesOutputs: String = "Аудиовыходы устройства"
+    override val settingsCapabilitiesCodecs: String = "Аудиодекодеры системы"
+    override val settingsCapabilitiesSpatial: String = "Пространственный звук (Spatializer)"
+    override val settingsCapabilitiesHardware: String = "Аппаратный"
+    override val settingsCapabilitiesSoftware: String = "Программный"
+    override val settingsCapabilitiesRefreshBtn: String = "Обновить"
+    override val settingsNavTransitionTitle: String = "Анимация переходов"
+    override val settingsNavTransitionSub: String = "Плавный переход страниц между Главной, Поиском и Медиатекой"
+    override val navTransitionFade: String = "Растворение"
+    override val navTransitionSlide: String = "Слайд"
+    override val navTransitionScale: String = "Масштаб"
+    override val settingsCoverStyleTitle: String = "Форма обложки в плеере"
+    override val settingsCoverStyleSub: String = "Включая вращающийся винил во время воспроизведения"
+    override val coverStyleRounded: String = "Плавная"
+    override val coverStyleVinyl: String = "Винил"
+    override val coverStyleCircle: String = "Круг"
+    override val coverStyleSquircle: String = "Squircle"
+    override val settingsLyricsFontTitle: String = "Размер шрифта текста песен"
+    override val settingsLyricsFontSmall: String = "Мелкий"
+    override val settingsLyricsFontNormal: String = "Обычный"
+    override val settingsLyricsFontLarge: String = "Крупный"
+    override val settingsLyricsCenteredTitle: String = "Текст песен по центру"
+    override val settingsLyricsCenteredSub: String = "Центрировать строки на экране синхронизации"
+    override val settingsMiniProgressTitle: String = "Прогресс в мини-плеере"
+    override val settingsMiniProgressSub: String = "Показывать тонкую линию прогресса под кнопками"
+    override val settingsKeepScreenOnTitle: String = "Не гасить экран в плеере"
+    override val settingsKeepScreenOnSub: String = "Удобно для чтения текстов и прослушивания за рулём"
+    override val settingsDefaultSpeedTitle: String = "Скорость по умолчанию"
+    override val settingsShakeToSkipTitle: String = "Встряхнуть для следующего трека"
+    override val settingsShakeToSkipSub: String = "Переключать трек лёгким встряхиванием устройства"
+    override val settingsSwipeCoverSkipTitle: String = "Свайп по обложке переключает трек"
+    override val settingsSwipeCoverSkipSub: String = "Листать обложку влево/вправо в большом плеере"
+    override val settingsClearHistoryTitle: String = "История поиска и прослушиваний"
+    override val settingsClearHistorySub: String = "Очистить недавние запросы без удаления треков"
+    override val settingsClearHistoryBtn: String = "Очистить"
+    override val settingsResetDspBtn: String = "Сбросить эквалайзер и DSP"
+    override val settingsResetDspSub: String = "Вернуть баланс каналов, усиление и полосы в нейтральное положение"
+    override val lyricsJumpToActiveBtn: String = "К текущей строке"
+    override val settingsAccentPaletteTitle: String = "Палитра акцентов"
+    override val settingsAccentPaletteSub: String = "Выберите цветовую схему или системный Material You"
+    override val paletteDynamic: String = "Dynamic"
+    override val paletteOcean: String = "Океан"
+    override val paletteEmerald: String = "Изумруд"
+    override val paletteSunset: String = "Закат"
+    override val paletteViolet: String = "Фиолет"
+    override val settingsGlassOpacityTitle: String = "Прозрачность стекла"
+    override val settingsGlassOpacitySub: String = "Баланс матового блюра и видимости фона мини-плеера"
+    override val settingsWidgetAppearanceTitle: String = "Цвет и фон виджетов"
+    override val settingsWidgetAppearanceSub: String = "Оформление виджетов на главном экране"
+    override val widgetMatchApp: String = "Как тема"
+    override val widgetObsidian: String = "Обсидиан"
+    override val widgetOcean: String = "Океан"
+    override val widgetEmerald: String = "Изумруд"
+    override val widgetFrost: String = "Светлый"
+    override val settingsWidgetOpacityLabel: String = "Непрозрачность виджетов"
+    override val settingsCrossfadeCurveTitle: String = "Кривая громкости кроссфейда"
+    override val crossfadeCurveSCurve: String = "S-кривая"
+    override val crossfadeCurveLinear: String = "Линейная"
+    override val crossfadeCurveLog: String = "Логарифм"
+    override val sleepTimerFadeOutTitle: String = "Плавное затухание перед сном"
+    override val sleepTimerFadeOutSub: String = "Понижать громкость за 10 секунд до остановки"
+    override val eqDeviceProfilesTitle: String = "Профили устройств"
+    override val eqSaveForDeviceBtn: String = "Сохранить для устройства"
+    override val eqProfileSavedBadge: String = "Авто-профиль"
+    override val eqDeleteProfileCd: String = "Удалить профиль"
+    override val batchEditTagsTitle: String = "Групповое редактирование тегов"
+    override val batchEditTagsSub: String = "Пустые поля сохраняют текущие значения треков"
+    override val batchEditApplyBtn: String = "Применить"
+    override val batchEditKeepHint: String = "Без изменений"
+    override val versionDialogTitle: String = "Волна Audio Client"
+    override val versionBuildLabel: String = "Версия сборки"
+    override val versionEngineLabel: String = "Аудиодвижок: Media3 ExoPlayer • 64-bit DSP • Hi-Res FLAC"
+    override val versionOkBtn: String = "Отлично"
+    override val wrappedDismissCd: String = "Скрыть баннер"
+    override val abLoopSetABtn: String = "Точка A"
+    override val abLoopSetBBtn: String = "Точка B"
+    override val abLoopActiveBtn: String = "Повтор A–B"
+    override val abLoopClearCd: String = "Сбросить петлю A–B"
+    override val appBetaBadge: String = "Волна • Бета-тест"
+    override val onboardingTitle: String = "Добро пожаловать в Волну"
+    override val onboardingSubtitle: String = "Эстетичный Hi-Res плеер для локальной музыки и вашей коллекции Spotify"
+    override val onboardingLocalTitle: String = "Локальная музыка"
+    override val onboardingLocalSub: String = "Выберите папку с FLAC, MP3, OGG, WAV или добавьте отдельные файлы"
+    override val onboardingSpotifyTitle: String = "Вход в Spotify (по желанию)"
+    override val onboardingSpotifySub: String = "Введите свой Spotify Client ID для OAuth PKCE входа или пропустите этот шаг"
+    override val onboardingClientIdLabel: String = "Spotify Client ID"
+    override val onboardingClientIdHint: String = "Например: a1b2c3d4e5..."
+    override val onboardingRedirectHint: String = "Redirect URI в Spotify Dashboard: volna://spotify-callback"
+    override val onboardingSaveIdBtn: String = "Сохранить ID"
+    override val onboardingClearIdBtn: String = "Очистить"
+    override val onboardingSkipBtn: String = "Пропустить"
+    override val onboardingStartBtn: String = "Начать слушать"
+    override val settingsCustomClientIdTitle: String = "Свой Spotify Client ID"
+    override val settingsCustomClientIdSub: String = "Укажите Client ID из Spotify Developer Dashboard для OAuth PKCE входа"
+    override val settingsOpenWelcomeBtn: String = "Экран приветствия"
+    override val settingsOpenWelcomeSub: String = "Открыть мастер выбора папок и входа Spotify"
+    override val settingsSecScanning: String = "Сканирование и папки"
+    override val settingsSecFilters: String = "Фильтры и кэш коллекции"
+    override val settingsSecTheme: String = "Тема и палитра"
+    override val settingsSecNavigation: String = "Навигация и переходы"
+    override val settingsSecCollage: String = "Коллаж и обложка плеера"
+    override val settingsSecGlassLyrics: String = "Эффекты стекла и текст"
+    override val settingsSecPlaybackAudio: String = "Качество и тайминг"
+    override val settingsSecPlaybackQueue: String = "Очередь и фоновая работа"
+    override val settingsSecPlaybackDsp: String = "Звуковой движок и офлайн"
+    override val settingsSecBehaviorControls: String = "Жесты, экран и отклик"
+    override val wrappedPillTitle: String = "Итоги года"
+    override val dailyMixShuffleCd: String = "Перемешать микс дня"
 }
 
 object EnglishStrings : AppStrings {
@@ -1031,6 +1373,8 @@ object EnglishStrings : AppStrings {
     override val miniLuminousGlowSub: String = "Opaque iPhone 6-inspired top-lit frosted dock (text stays crisp)"
     override val adaptivePaletteTitle: String = "Artwork Color Palette"
     override val adaptivePaletteSub: String = "Dynamically tint player accents from album cover"
+    override val settingsFrostedPlayerTitle: String = "Frosted Player Backdrop"
+    override val settingsFrostedPlayerSub: String = "Soft blurred artwork glass and tint behind the full-screen player"
     override val autoPlayBtTitle: String = "Auto-Play on Bluetooth"
     override val autoPlayBtSub: String = "Resume playback automatically when headphones connect"
     override val drivingModeTitle: String = "Driving / Focus Mode"
@@ -1104,6 +1448,173 @@ object EnglishStrings : AppStrings {
     override val wrappedPersonaMelomanDesc: String = "Your collection blends moods, genres, and vibrant beats."
     override val wrappedShareBtn: String = "Share Recap"
     override val wrappedEmptyHint: String = "Listen to a few tracks to build your personal year in review!"
+    override val lyricsModeSynced: String = "Synced"
+    override val lyricsModeStatic: String = "Static"
+    override val lyricsImmersiveTitle: String = "Immersive lyrics mode"
+    override val lyricsImmersiveSub: String = "Auto-hide top bar and controls when tapping lyrics"
+    override val lyricsImmersiveOn: String = "Immersive"
+    override val lyricsImmersiveOff: String = "Standard"
+    override val splitPlayerDockCd: String = "Hide split player pane"
+    override val splitPlayerExpandCd: String = "Expand full screen"
+    override val settingsCatCapabilitiesTitle: String = "Device Capabilities"
+    override val settingsCatCapabilitiesSub: String = "Audio outputs, DAC sample rates, Spatializer, and hardware codecs"
+    override val settingsExcludedFoldersTitle: String = "Excluded Folder Filters"
+    override val settingsExcludedFoldersSub: String = "Skip scanning directories matching any keyword below"
+    override val settingsAddHintPlaceholder: String = "e.g. Ringtones, Alarms"
+    override val settingsMinTracksAlbumTitle: String = "Min tracks per album"
+    override val settingsMinTracksAlbumSub: String = "Hide single-track entries in the Albums tab"
+    override val settingsCoverCacheLimitTitle: String = "Cover art cache limit"
+    override val settingsCoverCacheLimitSub: String = "Maximum disk cache size for artwork thumbnails"
+    override val settingsAutoScanLrcTitle: String = "Auto-scan .lrc lyrics"
+    override val settingsAutoScanLrcSub: String = "Match sibling .lrc files next to your audio tracks"
+    override val settingsRescanAllBtn: String = "Full Rescan & .LRC"
+    override val settingsRebuildDbBtn: String = "Rebuild & Prune Index"
+    override val settingsKeepPlayingTaskTitle: String = "Keep playing on swipe close"
+    override val settingsKeepPlayingTaskSub: String = "Continue audio service when dismissing app from recents"
+    override val settingsBatteryOptTitle: String = "Background battery policy"
+    override val settingsBatteryOptSub: String = "Disable battery throttling so playback never cuts out"
+    override val settingsBatteryOptBtn: String = "Open System"
+    override val settingsPersistShuffleTitle: String = "Persist shuffle mode"
+    override val settingsPersistShuffleSub: String = "Remember shuffle toggle across app restarts"
+    override val settingsQueueHistoryTitle: String = "Show queue history"
+    override val settingsQueueHistorySub: String = "Display already played tracks above current track"
+    override val settingsResumeBtReconnectTitle: String = "Resume on headset reconnect"
+    override val settingsResumeBtReconnectSub: String = "Honor auto-play when Bluetooth audio reconnects"
+    override val settingsSmoothCornersTitle: String = "Smooth rounded corners"
+    override val settingsSmoothCornersSub: String = "Expressive Pixel-style corner geometry across cards"
+    override val settingsShowScrollbarTitle: String = "List scrollbar indicator"
+    override val settingsShowScrollbarSub: String = "Show subtle vertical position track in long lists"
+    override val settingsPlayerFileInfoTitle: String = "Show codec pill in player"
+    override val settingsPlayerFileInfoSub: String = "Display format, sample rate, and bitrate under track info"
+    override val settingsCollageTemplateTitle: String = "Home Collage Style"
+    override val settingsCollageTemplateSub: String = "Artwork showcase template at the top of Home"
+    override val settingsAutoSwitchCollageTitle: String = "Auto-vary collage template"
+    override val settingsAutoSwitchCollageSub: String = "Adapt showcase layout subtly to time of day"
+    override val collageCosmicSwirl: String = "Cosmic Swirl"
+    override val collageVinylStack: String = "Vinyl Stack"
+    override val collageWaveMosaic: String = "Wave Mosaic"
+    override val collageBentoGrid: String = "Bento Grid"
+    override val settingsNavBarStyleTitle: String = "Navigation Bar Style"
+    override val settingsNavBarStylePill: String = "Floating Pill"
+    override val settingsNavBarStyleDefault: String = "Standard Bar"
+    override val settingsNavBarCompactTitle: String = "Compact navigation bar"
+    override val settingsNavBarCompactSub: String = "Sleeker bottom bar height for phones and tablets"
+    override val settingsNavBarRadiusTitle: String = "Navigation corner radius"
+    override val settingsDefaultStartTabTitle: String = "Default startup tab"
+    override val settingsLibraryGridFoldersTitle: String = "Grid layout for Folders"
+    override val settingsLibraryGridFoldersSub: String = "Show Library Folders as multi-column cards"
+    override val settingsBackGestureFoldersTitle: String = "Back gesture switches Library tab"
+    override val settingsBackGestureFoldersSub: String = "Return to Playlists tab before exiting Library"
+    override val settingsTapBgDismissTitle: String = "Tap scrim dismisses player"
+    override val settingsTapBgDismissSub: String = "Tap outside expanded player sheet to collapse"
+    override val settingsCapabilitiesOutputs: String = "Audio Output Devices"
+    override val settingsCapabilitiesCodecs: String = "Hardware & System Codecs"
+    override val settingsCapabilitiesSpatial: String = "Spatial Audio (Spatializer)"
+    override val settingsCapabilitiesHardware: String = "Hardware"
+    override val settingsCapabilitiesSoftware: String = "Software"
+    override val settingsCapabilitiesRefreshBtn: String = "Refresh"
+    override val settingsNavTransitionTitle: String = "Tab transition animation"
+    override val settingsNavTransitionSub: String = "Smooth page effect when switching between Home, Search, and Library"
+    override val navTransitionFade: String = "Fade"
+    override val navTransitionSlide: String = "Slide"
+    override val navTransitionScale: String = "Scale"
+    override val settingsCoverStyleTitle: String = "Player artwork geometry"
+    override val settingsCoverStyleSub: String = "Includes spinning turntable vinyl while audio plays"
+    override val coverStyleRounded: String = "Rounded"
+    override val coverStyleVinyl: String = "Vinyl"
+    override val coverStyleCircle: String = "Circle"
+    override val coverStyleSquircle: String = "Squircle"
+    override val settingsLyricsFontTitle: String = "Lyrics font size"
+    override val settingsLyricsFontSmall: String = "Compact"
+    override val settingsLyricsFontNormal: String = "Normal"
+    override val settingsLyricsFontLarge: String = "Large"
+    override val settingsLyricsCenteredTitle: String = "Center-align lyrics"
+    override val settingsLyricsCenteredSub: String = "Center lyric lines in the synced lyrics view"
+    override val settingsMiniProgressTitle: String = "Mini-player progress line"
+    override val settingsMiniProgressSub: String = "Show subtle playback progress bar below mini controls"
+    override val settingsKeepScreenOnTitle: String = "Keep screen awake in player"
+    override val settingsKeepScreenOnSub: String = "Prevent screen sleep while reading lyrics or driving"
+    override val settingsDefaultSpeedTitle: String = "Default playback speed"
+    override val settingsShakeToSkipTitle: String = "Shake to skip track"
+    override val settingsShakeToSkipSub: String = "Skip to next track with a gentle shake gesture"
+    override val settingsSwipeCoverSkipTitle: String = "Swipe artwork to change track"
+    override val settingsSwipeCoverSkipSub: String = "Swipe left or right on the full player album cover"
+    override val settingsClearHistoryTitle: String = "Search & recent history"
+    override val settingsClearHistorySub: String = "Clear recent search chips without deleting tracks"
+    override val settingsClearHistoryBtn: String = "Clear"
+    override val settingsResetDspBtn: String = "Reset EQ & DSP to flat"
+    override val settingsResetDspSub: String = "Restore L/R balance, loudness, pitch, and bands to default"
+    override val lyricsJumpToActiveBtn: String = "Sync to current"
+    override val settingsAccentPaletteTitle: String = "Accent Palette"
+    override val settingsAccentPaletteSub: String = "Choose a curated color mood or system Material You"
+    override val paletteDynamic: String = "Dynamic"
+    override val paletteOcean: String = "Ocean"
+    override val paletteEmerald: String = "Emerald"
+    override val paletteSunset: String = "Sunset"
+    override val paletteViolet: String = "Violet"
+    override val settingsGlassOpacityTitle: String = "Frosted Glass Opacity"
+    override val settingsGlassOpacitySub: String = "Balance frosted blur translucency on mini-player and docks"
+    override val settingsWidgetAppearanceTitle: String = "Home Widget Appearance"
+    override val settingsWidgetAppearanceSub: String = "Background color preset and transparency for home widgets"
+    override val widgetMatchApp: String = "Match App"
+    override val widgetObsidian: String = "Obsidian"
+    override val widgetOcean: String = "Ocean"
+    override val widgetEmerald: String = "Emerald"
+    override val widgetFrost: String = "Frost"
+    override val settingsWidgetOpacityLabel: String = "Widget Opacity"
+    override val settingsCrossfadeCurveTitle: String = "Crossfade Volume Curve"
+    override val crossfadeCurveSCurve: String = "S-Curve"
+    override val crossfadeCurveLinear: String = "Linear"
+    override val crossfadeCurveLog: String = "Logarithmic"
+    override val sleepTimerFadeOutTitle: String = "Smooth 10s fade-out"
+    override val sleepTimerFadeOutSub: String = "Gently lower volume over the final 10 seconds before pause"
+    override val eqDeviceProfilesTitle: String = "Audio Output Profiles"
+    override val eqSaveForDeviceBtn: String = "Save for this device"
+    override val eqProfileSavedBadge: String = "Auto-EQ"
+    override val eqDeleteProfileCd: String = "Delete profile"
+    override val batchEditTagsTitle: String = "Batch Tag Editor"
+    override val batchEditTagsSub: String = "Leave any field blank to keep each track's existing value"
+    override val batchEditApplyBtn: String = "Apply"
+    override val batchEditKeepHint: String = "Keep existing"
+    override val versionDialogTitle: String = "Volna Audio Client"
+    override val versionBuildLabel: String = "Build Version"
+    override val versionEngineLabel: String = "Engine: Media3 ExoPlayer • 64-bit DSP • Hi-Res FLAC"
+    override val versionOkBtn: String = "Got it"
+    override val wrappedDismissCd: String = "Dismiss banner"
+    override val abLoopSetABtn: String = "Point A"
+    override val abLoopSetBBtn: String = "Point B"
+    override val abLoopActiveBtn: String = "Loop A–B"
+    override val abLoopClearCd: String = "Clear A–B loop"
+    override val appBetaBadge: String = "Volna • Beta"
+    override val onboardingTitle: String = "Welcome to Volna"
+    override val onboardingSubtitle: String = "An expressive Hi-Res player for your local tracks and Spotify collection"
+    override val onboardingLocalTitle: String = "Local Music Library"
+    override val onboardingLocalSub: String = "Choose a folder with FLAC, MP3, OGG, WAV files or add tracks individually"
+    override val onboardingSpotifyTitle: String = "Spotify Account (Optional)"
+    override val onboardingSpotifySub: String = "Enter your own Spotify Client ID for OAuth PKCE login, or skip for now"
+    override val onboardingClientIdLabel: String = "Spotify Client ID"
+    override val onboardingClientIdHint: String = "e.g. a1b2c3d4e5..."
+    override val onboardingRedirectHint: String = "Spotify Dashboard Redirect URI: volna://spotify-callback"
+    override val onboardingSaveIdBtn: String = "Save ID"
+    override val onboardingClearIdBtn: String = "Clear"
+    override val onboardingSkipBtn: String = "Skip"
+    override val onboardingStartBtn: String = "Start Listening"
+    override val settingsCustomClientIdTitle: String = "Custom Spotify Client ID"
+    override val settingsCustomClientIdSub: String = "Use your own Spotify Developer Dashboard Client ID for OAuth PKCE login"
+    override val settingsOpenWelcomeBtn: String = "Welcome Screen"
+    override val settingsOpenWelcomeSub: String = "Reopen initial folder & Spotify setup"
+    override val settingsSecScanning: String = "Scanning & Folders"
+    override val settingsSecFilters: String = "Filters & Collection Cache"
+    override val settingsSecTheme: String = "Theme & Palette"
+    override val settingsSecNavigation: String = "Navigation & Motion"
+    override val settingsSecCollage: String = "Collage & Player Artwork"
+    override val settingsSecGlassLyrics: String = "Glass Effects & Lyrics"
+    override val settingsSecPlaybackAudio: String = "Stream & Timing"
+    override val settingsSecPlaybackQueue: String = "Queue & Background"
+    override val settingsSecPlaybackDsp: String = "Audio Engine & Offline"
+    override val settingsSecBehaviorControls: String = "Gestures, Screen & Feedback"
+    override val wrappedPillTitle: String = "Year Wrapped"
+    override val dailyMixShuffleCd: String = "Shuffle daily mix"
 }
 
 fun resolveAppStrings(languagePref: String): AppStrings {

@@ -17,4 +17,5 @@
     <string name="preview_open_in_volna">Открыть в Волна</string>
     <string name="preview_badge">Быстрый просмотр</string>
     <string name="preview_error">Не удалось воспроизвести аудиофайл</string>
+    <string name="format_default_flac" translatable="false">FLAC</string>
 </resources>

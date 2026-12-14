@@ -364,7 +364,7 @@ private fun GenreExpressiveCard(
     Box(
         modifier = modifier
             .height(92.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 0.94f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.04f)
             .clip(RoundedCornerShape(22.dp))
             .background(bg)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)

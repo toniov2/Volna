@@ -2,17 +2,24 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,11 +62,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,10 +81,12 @@ import com.example.ui.components.ExpressiveShapeIconButton
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
+import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.rememberArtworkPalette
+import kotlinx.coroutines.launch
 
 @Composable
 fun PlaylistDetailScreen(
@@ -100,10 +111,12 @@ fun PlaylistDetailScreen(
     onOpenTrackActions: (Track) -> Unit,
     onBatchLike: (List<String>) -> Unit,
     onBatchAddToQueue: (List<Track>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBatchEditTags: (List<Track>) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current
+    val bottomOverlayPadding = LocalBottomOverlayPadding.current +
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     BackHandler { onBack() }
 
     if (playlist == null) {
@@ -332,15 +345,33 @@ fun PlaylistDetailScreen(
                                 Text(strings.actionMix, maxLines = 1)
                             }
                             if (isEditable) {
+                                val addInteraction = remember { MutableInteractionSource() }
+                                val scope = rememberCoroutineScope()
+                                val addAngle = remember { Animatable(0f) }
                                 FilledTonalIconButton(
-                                    onClick = { showAddTracksDialog = true },
+                                    onClick = {
+                                        scope.launch {
+                                            addAngle.animateTo(
+                                                targetValue = addAngle.value + 90f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        }
+                                        showAddTracksDialog = true
+                                    },
+                                    interactionSource = addInteraction,
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .expressivePressBounce(addInteraction, pressedScale = 1.07f)
                                         .minimumInteractiveComponentSize()
+                                        .testTag("playlist_add_tracks_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Add,
-                                        contentDescription = strings.playlistAddTracksBtn
+                                        contentDescription = strings.playlistAddTracksBtn,
+                                        modifier = Modifier.graphicsLayer { rotationZ = addAngle.value }
                                     )
                                 }
                             }
@@ -426,6 +457,13 @@ fun PlaylistDetailScreen(
                                     selectedIds = emptySet()
                                 }) {
                                     Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = strings.batchQueue)
+                                }
+                                IconButton(onClick = {
+                                    onBatchEditTags(chosen)
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                }) {
+                                    Icon(Icons.Filled.Edit, contentDescription = strings.batchEditTagsTitle)
                                 }
                                 if (isEditable) {
                                     IconButton(onClick = {

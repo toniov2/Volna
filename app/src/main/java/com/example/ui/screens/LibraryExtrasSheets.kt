@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -95,7 +98,8 @@ fun CollectionTracksScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current
+    val bottomOverlayPadding = LocalBottomOverlayPadding.current +
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     BackHandler { onBack() }
 
     val lead = tracks.firstOrNull()
@@ -393,6 +397,125 @@ fun TrackEditorDialog(
     )
 }
 
+@Composable
+fun BatchTrackEditorDialog(
+    tracks: List<Track>,
+    onCopyCoverUri: suspend (Uri) -> String?,
+    onDismiss: () -> Unit,
+    onSave: (artist: String?, album: String?, genreTag: String?, artworkUrl: String?) -> Unit
+) {
+    val strings = rememberAppStrings()
+    val scope = rememberCoroutineScope()
+    var artist by remember { mutableStateOf("") }
+    var album by remember { mutableStateOf("") }
+    var genre by remember { mutableStateOf("") }
+    var artworkUrl by remember { mutableStateOf<String?>(null) }
+    val previewTrack = tracks.firstOrNull()
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val copied = onCopyCoverUri(uri)
+                if (!copied.isNullOrBlank()) {
+                    artworkUrl = copied
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("${strings.batchEditTagsTitle} (${tracks.size})", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = strings.batchEditTagsSub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TrackArtwork(
+                        artworkResName = previewTrack?.artworkResName,
+                        artworkUrl = artworkUrl ?: previewTrack?.artworkUrl,
+                        contentDescription = strings.batchEditTagsTitle,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(64.dp)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.editTrackPickCoverBtn, maxLines = 2)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text(strings.editTrackArtistLabel) },
+                    placeholder = { Text(strings.batchEditKeepHint) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = album,
+                    onValueChange = { album = it },
+                    label = { Text(strings.editTrackAlbumLabel) },
+                    placeholder = { Text(strings.batchEditKeepHint) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = genre,
+                    onValueChange = { genre = it },
+                    label = { Text(strings.editTrackGenreLabel) },
+                    placeholder = { Text(strings.batchEditKeepHint) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            val hasChanges = artist.isNotBlank() || album.isNotBlank() || genre.isNotBlank() || artworkUrl != null
+            Button(
+                onClick = {
+                    onSave(
+                        artist.trim().takeIf { it.isNotBlank() },
+                        album.trim().takeIf { it.isNotBlank() },
+                        genre.trim().takeIf { it.isNotBlank() },
+                        artworkUrl
+                    )
+                },
+                enabled = hasChanges
+            ) {
+                Text(strings.batchEditApplyBtn)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancelBtn) }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListeningInsightsSheet(
@@ -455,21 +578,6 @@ fun ListeningInsightsSheet(
                 Column {
                     Text(strings.statsInsightsTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(strings.statsOverviewSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            if (onOpenWrapped != null) {
-                FilledTonalButton(
-                    onClick = {
-                        onDismiss()
-                        onOpenWrapped()
-                    },
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("${strings.wrappedBannerTitle} $wrappedYear • ${strings.wrappedOpenBtn}")
                 }
             }
 

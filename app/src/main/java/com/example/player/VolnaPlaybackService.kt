@@ -63,6 +63,8 @@ class VolnaPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var consecutiveErrors = 0
+    @Volatile
+    private var keepPlayingOnTaskRemove: Boolean = true
     private val serviceScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, _ -> }
     )
@@ -104,6 +106,15 @@ class VolnaPlaybackService : MediaSessionService() {
                 .distinctUntilChanged()
                 .collect { enabled ->
                     player.skipSilenceEnabled = enabled
+                }
+        }
+
+        serviceScope.launch {
+            MusicRepository.getInstance(applicationContext).settingsFlow
+                .map { it.keepPlayingOnTaskRemove }
+                .distinctUntilChanged()
+                .collect { keep ->
+                    keepPlayingOnTaskRemove = keep
                 }
         }
 
@@ -359,7 +370,9 @@ class VolnaPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        if (player == null || !keepPlayingOnTaskRemove || !player.playWhenReady || player.mediaItemCount == 0) {
+            player?.pause()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }

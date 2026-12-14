@@ -17,6 +17,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -82,6 +83,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.VolnaWrappedSummary
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.expressivePressBounce
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
@@ -102,7 +104,13 @@ fun WrappedStoryDialog(
     var isPaused by remember { mutableStateOf(false) }
     val slideProgress = remember { Animatable(0f) }
 
+    var lastSlide by remember { mutableIntStateOf(currentSlide) }
+
     LaunchedEffect(currentSlide, isPaused) {
+        if (lastSlide != currentSlide) {
+            lastSlide = currentSlide
+            slideProgress.snapTo(0f)
+        }
         if (isPaused) return@LaunchedEffect
         val remaining = (1f - slideProgress.value).coerceIn(0f, 1f)
         val duration = (WRAPPED_SLIDE_DURATION_MS * remaining).roundToInt().coerceAtLeast(150)
@@ -113,7 +121,6 @@ fun WrappedStoryDialog(
         if (slideProgress.value >= 0.999f) {
             if (currentSlide < WRAPPED_SLIDE_COUNT - 1) {
                 currentSlide += 1
-                slideProgress.snapTo(0f)
             } else {
                 isPaused = true
             }
@@ -123,10 +130,6 @@ fun WrappedStoryDialog(
     fun goToSlide(index: Int) {
         val clamped = index.coerceIn(0, WRAPPED_SLIDE_COUNT - 1)
         currentSlide = clamped
-    }
-
-    LaunchedEffect(currentSlide) {
-        slideProgress.snapTo(0f)
     }
 
     val gradientColors = remember(currentSlide) {
@@ -149,6 +152,17 @@ fun WrappedStoryDialog(
         }
     }
 
+    val dialogReveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        dialogReveal.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.84f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -159,6 +173,14 @@ fun WrappedStoryDialog(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    val p = dialogReveal.value
+                    alpha = p.coerceIn(0f, 1f)
+                    translationY = (1f - p) * 140f
+                    val s = 0.94f + 0.06f * p
+                    scaleX = s
+                    scaleY = s
+                }
                 .background(Brush.verticalGradient(gradientColors))
                 .statusBarsPadding()
                 .navigationBarsPadding()
@@ -841,6 +863,119 @@ private fun WrappedMetricCard(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+@Composable
+fun FloatingWrappedBottomPill(
+    summary: VolnaWrappedSummary,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = rememberAppStrings()
+    val pillInteraction = remember { MutableInteractionSource() }
+    val timeLabel = remember(summary.totalListeningMs, strings.isEnglish) {
+        formatWrappedDuration(summary.totalListeningMs, strings.isEnglish)
+    }
+
+    Surface(
+        onClick = onOpen,
+        interactionSource = pillInteraction,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        tonalElevation = 8.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
+        ),
+        modifier = modifier
+            .widthIn(max = 520.dp)
+            .expressivePressBounce(pillInteraction, pressedScale = 1.035f)
+            .testTag("floating_wrapped_pill")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f),
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.92f)
+                        )
+                    )
+                )
+                .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            Surface(
+                shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 14f) },
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${strings.wrappedPillTitle} • ${summary.year}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (summary.hasActivity) {
+                        "$timeLabel • ${summary.topArtist?.artist ?: strings.wrappedBannerSubtitle}"
+                    } else {
+                        strings.wrappedBannerSubtitle
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Text(
+                    text = strings.wrappedOpenBtn,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(40.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("floating_wrapped_dismiss")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = strings.wrappedDismissCd,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

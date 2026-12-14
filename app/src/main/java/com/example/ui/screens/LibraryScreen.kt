@@ -1,25 +1,34 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -33,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -58,18 +68,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
@@ -85,6 +100,9 @@ import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.i18n.rememberAppStrings
+import com.example.ui.theme.ExpressivePolygons
+import com.example.ui.theme.PolygonShape
+import kotlinx.coroutines.launch
 
 enum class LibraryTabMode {
     PLAYLISTS,
@@ -132,15 +150,25 @@ fun LibraryScreen(
     onBatchAddToQueue: (List<Track>) -> Unit,
     onBatchAddToPlaylist: (List<Track>) -> Unit,
     onBatchDeleteTracks: (List<String>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBatchEditTags: (List<Track>) -> Unit = {},
+    libraryGridFolders: Boolean = false,
+    backGestureNavigatesFolders: Boolean = true,
+    smoothCornersEnabled: Boolean = true,
+    showScrollbar: Boolean = true
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
+    val listState = rememberLazyListState()
     var selectedTab by remember { mutableStateOf(LibraryTabMode.PLAYLISTS) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var inlineFilter by remember { mutableStateOf("") }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf(emptySet<String>()) }
+
+    BackHandler(enabled = backGestureNavigatesFolders && selectedTab != LibraryTabMode.PLAYLISTS) {
+        selectedTab = LibraryTabMode.PLAYLISTS
+    }
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -235,12 +263,19 @@ fun LibraryScreen(
         else -> emptyList()
     }
 
-    val roundedCoverShape = remember { RoundedCornerShape(16.dp) }
+    val cardCorner = if (smoothCornersEnabled) 20.dp else 11.dp
+    val roundedCoverShape = remember(smoothCornersEnabled) {
+        RoundedCornerShape(if (smoothCornersEnabled) 16.dp else 10.dp)
+    }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = bottomOverlayPadding + 12.dp)
-    ) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val folderGridColumns = if (maxWidth >= 680.dp) 3 else 2
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomOverlayPadding + 12.dp)
+        ) {
         // Header & 2x2 Spacious M3 Rounded Action Cards (replaces cramped tiny polygon icons)
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -338,6 +373,8 @@ fun LibraryScreen(
                             icon = Icons.Filled.Add,
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            badgeShape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) },
+                            spinIconOnClick = true,
                             onClick = { showCreateDialog = true },
                             modifier = Modifier
                                 .weight(1f)
@@ -350,6 +387,7 @@ fun LibraryScreen(
                             icon = Icons.Filled.CloudSync,
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            badgeShape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) },
                             onClick = {
                                 if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
                             },
@@ -471,6 +509,16 @@ fun LibraryScreen(
                                 selectedTrackIds = emptySet()
                             }) {
                                 Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = strings.addToPlaylistMenu)
+                            }
+                            IconButton(
+                                onClick = {
+                                    onBatchEditTags(chosenTracks)
+                                    selectionMode = false
+                                    selectedTrackIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("library_batch_edit_button")
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = strings.batchEditTagsTitle)
                             }
                             IconButton(onClick = {
                                 onBatchDeleteTracks(chosenTracks.map { it.id })
@@ -609,13 +657,75 @@ fun LibraryScreen(
                             subtitle = strings.emptyTracksSubtitle
                         )
                     }
+                } else if (libraryGridFolders) {
+                    val folderRows = filteredFolders.chunked(folderGridColumns)
+                    items(folderRows, key = { row -> row.joinToString("_") { it.name } }) { rowFolders ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 5.dp)
+                                .animateItem()
+                        ) {
+                            rowFolders.forEach { folder ->
+                                val interactionSource = remember { MutableInteractionSource() }
+                                Surface(
+                                    onClick = { onOpenFolder(folder) },
+                                    interactionSource = interactionSource,
+                                    shape = RoundedCornerShape(cardCorner),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .expressivePressBounce(interactionSource)
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.Start,
+                                        modifier = Modifier.padding(14.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(remember { PolygonShape(ExpressivePolygons.Squircle) })
+                                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Folder,
+                                                contentDescription = folder.name,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = folder.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${folder.tracks.size} ${strings.tracksCountSuffix}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(folderGridColumns - rowFolders.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 } else {
                     items(filteredFolders, key = { it.name }) { folder ->
                         val interactionSource = remember { MutableInteractionSource() }
                         Surface(
                             onClick = { onOpenFolder(folder) },
                             interactionSource = interactionSource,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(cardCorner),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
@@ -632,7 +742,7 @@ fun LibraryScreen(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(54.dp)
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(remember { PolygonShape(ExpressivePolygons.Squircle) })
                                         .background(MaterialTheme.colorScheme.primaryContainer)
                                 ) {
                                     Icon(
@@ -769,7 +879,37 @@ fun LibraryScreen(
                             modifier = Modifier.animateItem()
                         )
                     }
+                    }
                 }
+            }
+        }
+
+        val showScrollTrack by remember(showScrollbar) {
+            derivedStateOf { showScrollbar && (listState.canScrollForward || listState.canScrollBackward) }
+        }
+        val scrollFraction by remember {
+            derivedStateOf {
+                val totalItems = listState.layoutInfo.totalItemsCount.coerceAtLeast(1)
+                (listState.firstVisibleItemIndex.toFloat() / totalItems.toFloat()).coerceIn(0f, 1f)
+            }
+        }
+        if (showScrollTrack) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp, top = 80.dp, bottom = bottomOverlayPadding + 16.dp)
+                    .width(4.dp)
+                    .fillMaxHeight()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset { IntOffset(0, (scrollFraction * 220f).dp.roundToPx()) }
+                        .width(4.dp)
+                        .height(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
+                )
             }
         }
     }
@@ -792,18 +932,39 @@ private fun LibraryActionCard(
     containerColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badgeShape: Shape = RoundedCornerShape(12.dp),
+    spinIconOnClick: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val scope = rememberCoroutineScope()
+    val iconRotation = remember { Animatable(0f) }
+    val resolvedShape = if (badgeShape == RoundedCornerShape(12.dp)) {
+        remember { PolygonShape(ExpressivePolygons.Squircle) }
+    } else badgeShape
+
     Surface(
-        onClick = onClick,
+        onClick = {
+            if (spinIconOnClick) {
+                scope.launch {
+                    iconRotation.animateTo(
+                        targetValue = iconRotation.value + 90f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                }
+            }
+            onClick()
+        },
         interactionSource = interactionSource,
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier
             .height(60.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 0.96f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.045f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
@@ -815,15 +976,17 @@ private fun LibraryActionCard(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(38.dp)
+                    .clip(resolvedShape)
                     .background(contentColor.copy(alpha = 0.14f))
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = contentColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = iconRotation.value }
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
@@ -878,7 +1041,7 @@ private fun CollectionGroupRow(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(58.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(remember { PolygonShape(ExpressivePolygons.Squircle) })
                         .background(MaterialTheme.colorScheme.secondaryContainer)
                 ) {
                     Icon(
@@ -926,12 +1089,20 @@ private fun EmptyLibraryNotice(title: String, subtitle: String) {
                 .fillMaxWidth()
                 .padding(24.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.LibraryMusic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(38.dp)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) })
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LibraryMusic,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
             Spacer(modifier = Modifier.height(10.dp))
             Text(text = title, style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(4.dp))

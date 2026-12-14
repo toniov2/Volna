@@ -106,6 +106,55 @@ object AudioEffectsManager {
         scope.launch { applyCurrentSettingsInternal() }
     }
 
+    fun toDeviceProfile(deviceName: String): com.example.data.local.DeviceEqProfile {
+        val s = _state.value
+        return com.example.data.local.DeviceEqProfile(
+            deviceName = deviceName.trim(),
+            eqEnabled = s.isEnabled,
+            presetName = s.selectedPreset.name,
+            bandLevelsMillibels = s.bandLevelsMillibels,
+            bassBoostStrength = s.bassBoostStrength,
+            loudnessEnabled = s.loudnessEnabled,
+            loudnessGainMb = s.loudnessGainMb,
+            virtualizerEnabled = s.virtualizerEnabled,
+            virtualizerStrength = s.virtualizerStrength,
+            stereoBalance = s.stereoBalance,
+            monoAudioEnabled = s.monoAudioEnabled,
+            normalizeVolumeEnabled = s.normalizeVolumeEnabled
+        )
+    }
+
+    fun applyDeviceProfile(profile: com.example.data.local.DeviceEqProfile) {
+        val preset = runCatching { EqPreset.valueOf(profile.presetName) }.getOrDefault(EqPreset.NORMAL)
+        val safeBalance = profile.stereoBalance.coerceIn(-1f, 1f)
+        VolnaStereoDspProcessor.updateSettings(
+            balance = safeBalance,
+            mono = profile.monoAudioEnabled,
+            normalize = profile.normalizeVolumeEnabled
+        )
+        _state.update { s ->
+            val levels = List(s.bandLevelsMillibels.size) { idx ->
+                profile.bandLevelsMillibels.getOrElse(idx) {
+                    preset.bandOffsetsDb.getOrElse(idx) { 0 }
+                }.coerceIn(s.minMillibels, s.maxMillibels)
+            }
+            s.copy(
+                isEnabled = profile.eqEnabled,
+                selectedPreset = preset,
+                bandLevelsMillibels = levels,
+                bassBoostStrength = profile.bassBoostStrength.coerceIn(0, 1000),
+                loudnessEnabled = profile.loudnessEnabled,
+                loudnessGainMb = profile.loudnessGainMb.coerceIn(0, 1500),
+                virtualizerEnabled = profile.virtualizerEnabled,
+                virtualizerStrength = profile.virtualizerStrength.coerceIn(0, 1000),
+                stereoBalance = safeBalance,
+                monoAudioEnabled = profile.monoAudioEnabled,
+                normalizeVolumeEnabled = profile.normalizeVolumeEnabled
+            )
+        }
+        scope.launch { applyCurrentSettingsInternal() }
+    }
+
     fun setStereoBalance(balance: Float) {
         val clamped = balance.coerceIn(-1f, 1f)
         VolnaStereoDspProcessor.updateSettings(balance = clamped)

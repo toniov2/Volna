@@ -35,9 +35,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -75,7 +77,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -100,12 +105,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
@@ -125,6 +132,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class NavTabKind {
@@ -151,12 +160,12 @@ fun formatDuration(ms: Long): String {
 @Composable
 fun Modifier.expressivePressBounce(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.96f
+    pressedScale: Float = 1.045f
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow),
         label = "pressBounce"
     )
     return this.graphicsLayer {
@@ -424,11 +433,13 @@ fun BlurredArtworkBackdrop(
     blurEnabled: Boolean = false,
     blurRadiusDp: Float = 24f,
     scrimAlphaTop: Float = 0.72f,
-    scrimAlphaBottom: Float = 0.96f
+    scrimAlphaBottom: Float = 0.96f,
+    surfaceTopTint: Color = MaterialTheme.colorScheme.primaryContainer,
+    accentTint: Color = MaterialTheme.colorScheme.tertiaryContainer,
+    frostedMode: Boolean = true
 ) {
-    val primaryTint = MaterialTheme.colorScheme.primaryContainer
-    val tertiaryTint = MaterialTheme.colorScheme.tertiaryContainer
     val bgTint = MaterialTheme.colorScheme.background
+    val canHardwareBlur = frostedMode && blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Crossfade(
         targetState = artworkResName to artworkUrl,
@@ -437,36 +448,37 @@ fun BlurredArtworkBackdrop(
         modifier = modifier
     ) { (targetResName, targetArtUrl) ->
         Box(modifier = Modifier.fillMaxSize()) {
-            if (blurEnabled) {
-                val safeRadius = blurRadiusDp.coerceIn(8f, 36f)
-                val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Modifier
-                        .fillMaxSize()
-                        .blur(safeRadius.dp)
-                } else {
-                    Modifier.fillMaxSize()
-                }
-
+            if (canHardwareBlur) {
+                val safeRadius = blurRadiusDp.coerceIn(10f, 40f)
                 TrackArtwork(
                     artworkResName = targetResName,
                     artworkUrl = targetArtUrl,
                     contentDescription = "",
                     shape = RoundedCornerShape(0.dp),
-                    modifier = blurModifier
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(safeRadius.dp)
                 )
             }
+
+            val topStop = when {
+                canHardwareBlur -> surfaceTopTint.copy(alpha = 0.44f)
+                frostedMode -> surfaceTopTint.copy(alpha = 0.56f)
+                else -> surfaceTopTint.copy(alpha = 0.22f)
+            }
+            val midStop = when {
+                canHardwareBlur -> bgTint.copy(alpha = (scrimAlphaTop * 0.72f).coerceIn(0.32f, 0.78f))
+                frostedMode -> accentTint.copy(alpha = 0.28f)
+                else -> bgTint.copy(alpha = 0.74f)
+            }
+            val lowStop = bgTint.copy(alpha = if (frostedMode) scrimAlphaBottom.coerceAtMost(0.92f) else 0.96f)
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                if (blurEnabled) bgTint.copy(alpha = scrimAlphaTop) else primaryTint.copy(alpha = 0.36f),
-                                if (blurEnabled) primaryTint.copy(alpha = 0.24f) else tertiaryTint.copy(alpha = 0.16f),
-                                bgTint.copy(alpha = scrimAlphaBottom),
-                                bgTint
-                            )
+                            colors = listOf(topStop, midStop, lowStop, bgTint)
                         )
                     )
             )
@@ -498,7 +510,7 @@ fun AccountAvatarButton(
 
     Box(
         modifier = modifier
-            .expressivePressBounce(interactionSource, pressedScale = 0.90f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
             .size(48.dp)
             .minimumInteractiveComponentSize()
     ) {
@@ -585,8 +597,8 @@ fun ExpressivePlayPauseButton(
     )
 
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.91f else if (isPlaying) 1.03f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed) 1.07f else if (isPlaying) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
         label = "playPauseScale"
     )
 
@@ -666,8 +678,8 @@ fun ExpressiveShapeIconButton(
         label = "shapeIconMorph"
     )
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else if (checked) 1.05f else 1f,
-        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed) 1.07f else if (checked) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium),
         label = "shapeIconScale"
     )
     val bgColor by animateColorAsState(
@@ -720,8 +732,8 @@ fun ExpressiveShapedButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium),
         label = "shapedBtnScale"
     )
     val tilt by animateFloatAsState(
@@ -774,7 +786,7 @@ fun <T> ExpressiveFilterGroup(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp)
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 2.dp)
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
@@ -782,6 +794,7 @@ fun <T> ExpressiveFilterGroup(
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
         contentPadding = contentPadding
     ) {
         itemsIndexed(options, key = { idx, item -> "${idx}_${item.first}" }) { index, (value, title) ->
@@ -790,22 +803,18 @@ fun <T> ExpressiveFilterGroup(
             val isPressed by interactionSource.collectIsPressedAsState()
 
             val cornerRadius by animateDpAsState(
-                targetValue = if (isSelected) 24.dp else if (isPressed) 20.dp else 16.dp,
-                animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                targetValue = if (isSelected) 22.dp else if (isPressed) 18.dp else 14.dp,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
                 label = "filterRadius"
             )
             val horizontalPadding by animateDpAsState(
-                targetValue = if (isSelected) 22.dp else 16.dp,
-                animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                targetValue = if (isSelected) 18.dp else 15.dp,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
                 label = "filterPadding"
             )
             val buttonScale by animateFloatAsState(
-                targetValue = when {
-                    isPressed -> 0.94f
-                    isSelected -> 1.07f
-                    else -> 1f
-                },
-                animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium),
+                targetValue = if (isPressed) 1.045f else 1f,
+                animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
                 label = "filterScale"
             )
             val bgColor by animateColorAsState(
@@ -830,6 +839,9 @@ fun <T> ExpressiveFilterGroup(
                 shape = RoundedCornerShape(cornerRadius),
                 color = bgColor,
                 contentColor = fgColor,
+                border = if (isSelected) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                } else null,
                 modifier = Modifier
                     .height(42.dp)
                     .graphicsLayer {
@@ -847,7 +859,9 @@ fun <T> ExpressiveFilterGroup(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = fgColor
+                        color = fgColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -862,67 +876,125 @@ fun WavyProgressSeekBar(
     onSeekFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
     animationsLevel: String = "expressive",
+    totalDurationMs: Long = 0L,
     abLoopStartFraction: Float? = null,
     abLoopEndFraction: Float? = null,
     activeColor: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     loopColor: Color = MaterialTheme.colorScheme.tertiary
 ) {
+    val density = LocalDensity.current
+    val padPx = remember(density) { with(density) { 10.dp.toPx() } }
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(progress) }
+    var dragFraction by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
+    val interpolatedProgressState = remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
+    val latestProgress by rememberUpdatedState(progress.coerceIn(0f, 1f))
+    val latestDragFraction by rememberUpdatedState(dragFraction)
 
-    val displayProgress = (if (isDragging) dragFraction else progress).coerceIn(0f, 1f)
+    LaunchedEffect(isPlaying, isDragging, totalDurationMs) {
+        if (isDragging) {
+            snapshotFlow { latestDragFraction }.collect { frac ->
+                interpolatedProgressState.floatValue = frac
+            }
+            return@LaunchedEffect
+        }
+        if (!isPlaying || totalDurationMs <= 0L) {
+            snapshotFlow { latestProgress }.collect { clamped ->
+                interpolatedProgressState.floatValue = clamped
+            }
+            return@LaunchedEffect
+        }
+
+        var lastSyncedProgress = latestProgress
+        val startDelta = abs(lastSyncedProgress - interpolatedProgressState.floatValue)
+        if (startDelta > 0.035f) {
+            interpolatedProgressState.floatValue = lastSyncedProgress
+        }
+        var prevFrameMs = withFrameMillis { it }
+        val fractionPerMs = 1f / totalDurationMs.toFloat()
+        while (true) {
+            withFrameMillis { frameMs ->
+                val dtMs = (frameMs - prevFrameMs).coerceIn(0L, 120L)
+                prevFrameMs = frameMs
+
+                val incoming = latestProgress
+                var current = interpolatedProgressState.floatValue
+                if (abs(incoming - lastSyncedProgress) > 0.0002f) {
+                    val delta = abs(incoming - current)
+                    current = if (delta > 0.035f) {
+                        incoming
+                    } else {
+                        current + (incoming - current) * 0.45f
+                    }
+                    lastSyncedProgress = incoming
+                }
+                interpolatedProgressState.floatValue = (current + dtMs * fractionPerMs).coerceIn(0f, 1f)
+            }
+        }
+    }
+
     val animateWave = isPlaying && !isDragging && animationsLevel != "minimal"
 
-    val amplitude by animateFloatAsState(
-        targetValue = if (animateWave) (if (animationsLevel == "expressive") 1.15f else 0.8f) else 0f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessLow),
+    val amplitudeState = animateFloatAsState(
+        targetValue = if (animateWave) (if (animationsLevel == "expressive") 1.0f else 0.72f) else 0f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
         label = "waveAmp"
     )
 
     val waveInfinite = rememberInfiniteTransition(label = "wavySeek")
-    val waveInfinitePhase by waveInfinite.animateFloat(
+    val waveInfinitePhaseState = waveInfinite.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(1050, easing = LinearEasing),
+            animation = tween(920, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wavePhase"
     )
-    val wavePhase = if (animateWave || amplitude > 0.01f) waveInfinitePhase else 0f
 
-    val thumbRadius by animateDpAsState(
-        targetValue = if (isDragging) 10.dp else 7.dp,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+    val thumbRadiusState = animateDpAsState(
+        targetValue = if (isDragging) 10.5.dp else 7.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
         label = "thumbRadius"
     )
     val reusablePath = remember { Path() }
 
+    fun mapXToFraction(xPx: Float): Float {
+        val usable = (widthPx - padPx * 2f).coerceAtLeast(1f)
+        return ((xPx - padPx) / usable).coerceIn(0f, 1f)
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(38.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(Unit) {
+            .pointerInput(padPx) {
                 detectTapGestures { offset ->
-                    val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                    val frac = mapXToFraction(offset.x)
+                    interpolatedProgressState.floatValue = frac
                     onSeekFraction(frac)
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(padPx) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        dragFraction = (offset.x / widthPx).coerceIn(0f, 1f)
+                        val frac = mapXToFraction(offset.x)
+                        dragFraction = frac
+                        interpolatedProgressState.floatValue = frac
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        val frac = mapXToFraction(change.position.x)
+                        dragFraction = frac
+                        interpolatedProgressState.floatValue = frac
                     },
                     onDragEnd = {
-                        onSeekFraction(dragFraction)
+                        val finalFrac = dragFraction
+                        interpolatedProgressState.floatValue = finalFrac
+                        onSeekFraction(finalFrac)
                         isDragging = false
                     },
                     onDragCancel = {
@@ -932,8 +1004,13 @@ fun WavyProgressSeekBar(
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val displayProgress = (if (isDragging) dragFraction else interpolatedProgressState.floatValue).coerceIn(0f, 1f)
+            val amplitude = amplitudeState.value
+            val wavePhase = if (animateWave || amplitude > 0.01f) waveInfinitePhaseState.value else 0f
+            val thumbRadius = thumbRadiusState.value
+
             val cy = size.height / 2f
-            val pad = 10.dp.toPx()
+            val pad = padPx
             val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
             val activeEndX = pad + usableW * displayProgress
 
@@ -941,7 +1018,7 @@ fun WavyProgressSeekBar(
                 color = trackColor,
                 start = Offset(activeEndX, cy),
                 end = Offset(size.width - pad, cy),
-                strokeWidth = 4.dp.toPx(),
+                strokeWidth = if (isDragging) 5.dp.toPx() else 4.dp.toPx(),
                 cap = StrokeCap.Round
             )
 
@@ -971,19 +1048,20 @@ fun WavyProgressSeekBar(
             }
 
             if (activeEndX > pad + 1f) {
+                val activeStroke = if (isDragging) 5.5.dp.toPx() else 4.5.dp.toPx()
                 if (amplitude <= 0.01f) {
                     drawLine(
                         color = activeColor,
                         start = Offset(pad, cy),
                         end = Offset(activeEndX, cy),
-                        strokeWidth = 4.5.dp.toPx(),
+                        strokeWidth = activeStroke,
                         cap = StrokeCap.Round
                     )
                 } else {
                     reusablePath.reset()
-                    val ampPx = 3.2.dp.toPx() * amplitude
-                    val waveLenPx = 22.dp.toPx()
-                    val step = 3.dp.toPx()
+                    val ampPx = 3.8.dp.toPx() * amplitude
+                    val waveLenPx = 26.dp.toPx()
+                    val step = 2.dp.toPx()
                     var x = pad
                     reusablePath.moveTo(x, cy + ampPx * sin((x / waveLenPx) * 2f * PI.toFloat() - wavePhase))
                     while (x < activeEndX) {
@@ -994,19 +1072,54 @@ fun WavyProgressSeekBar(
                     drawPath(
                         path = reusablePath,
                         color = activeColor,
-                        style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = activeStroke, cap = StrokeCap.Round)
                     )
                 }
             }
 
-            val thumbH = thumbRadius.toPx() * 2.4f
-            val thumbW = 5.dp.toPx()
+            if (isDragging) {
+                drawCircle(
+                    color = activeColor.copy(alpha = 0.22f),
+                    radius = thumbRadius.toPx() * 1.45f,
+                    center = Offset(activeEndX, cy)
+                )
+            }
+            val thumbH = thumbRadius.toPx() * 2.35f
+            val thumbW = if (isDragging) 6.dp.toPx() else 5.dp.toPx()
             drawRoundRect(
                 color = activeColor,
                 topLeft = Offset(activeEndX - thumbW / 2f, cy - thumbH / 2f),
                 size = Size(thumbW, thumbH),
                 cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
             )
+        }
+
+        if (isDragging && totalDurationMs > 0L) {
+            val usableW = (widthPx - padPx * 2f).coerceAtLeast(1f)
+            val thumbCenterX = padPx + usableW * dragFraction.coerceIn(0f, 1f)
+            val halfPillPx = with(density) { 28.dp.toPx() }
+            val clampedX = (thumbCenterX - halfPillPx).coerceIn(0f, (widthPx - halfPillPx * 2f).coerceAtLeast(0f))
+            val liftYPx = with(density) { (-28).dp.roundToPx() }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .widthIn(min = 56.dp)
+                    .offset { IntOffset(clampedX.roundToInt(), liftYPx) }
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = formatDuration((dragFraction.coerceIn(0f, 1f) * totalDurationMs).toLong()),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }
@@ -1147,7 +1260,7 @@ fun BluetoothBatteryChip(
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
         modifier = modifier
-            .expressivePressBounce(interactionSource, pressedScale = 0.94f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.05f)
             .testTag("bluetooth_battery_chip")
     ) {
         Row(
@@ -1315,7 +1428,7 @@ fun TrackListRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 0.98f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.02f)
             .clip(RoundedCornerShape(22.dp))
             .combinedClickable(
                 interactionSource = interactionSource,

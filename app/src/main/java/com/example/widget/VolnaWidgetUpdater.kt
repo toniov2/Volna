@@ -5,13 +5,24 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.util.LruCache
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
 import com.example.MainActivity
 import com.example.R
 import com.example.player.VolnaPlaybackService
 import com.example.ui.components.resolveDrawableRes
+import kotlin.math.max
 
 object VolnaWidgetUpdater {
 
@@ -25,6 +36,9 @@ object VolnaWidgetUpdater {
     private const val KEY_IS_LIKED = "is_liked"
     private const val KEY_POS_MS = "pos_ms"
     private const val KEY_DUR_MS = "dur_ms"
+    private const val KEY_WIDGET_BG_PRESET = "widget_bg_preset"
+    private const val KEY_WIDGET_OPACITY = "widget_opacity"
+    private const val KEY_APP_ACCENT = "app_accent_preset"
 
     const val ACTION_CMD_PLAY_PAUSE = "com.example.volna.WIDGET_CMD_PLAY_PAUSE"
     const val ACTION_CMD_NEXT = "com.example.volna.WIDGET_CMD_NEXT"
@@ -36,6 +50,85 @@ object VolnaWidgetUpdater {
 
     @Volatile
     private var lastWidgetPushAtMs = 0L
+
+    private val roundedArtworkCache = object : LruCache<String, Bitmap>(12) {}
+
+    private fun buildRoundedArtworkBitmap(
+        context: Context,
+        artworkRes: Int,
+        sizePx: Int,
+        cornerFraction: Float
+    ): Bitmap? {
+        val key = "$artworkRes:$sizePx:$cornerFraction"
+        roundedArtworkCache.get(key)?.let { cached ->
+            if (!cached.isRecycled) return cached
+        }
+        return runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, artworkRes, boundsOpts)
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return null
+
+            var sample = 1
+            while ((srcW / sample) > sizePx * 2 && (srcH / sample) > sizePx * 2) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val decoded = BitmapFactory.decodeResource(context.resources, artworkRes, decodeOpts)
+                ?: return null
+
+            val out = createBitmap(sizePx, sizePx)
+            val canvas = Canvas(out)
+            val shader = BitmapShader(decoded, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val scale = max(sizePx.toFloat() / decoded.width, sizePx.toFloat() / decoded.height)
+            val dx = (sizePx - decoded.width * scale) * 0.5f
+            val dy = (sizePx - decoded.height * scale) * 0.5f
+            val matrix = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(dx, dy)
+            }
+            shader.setLocalMatrix(matrix)
+
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                this.shader = shader
+            }
+            val radius = sizePx * cornerFraction
+            canvas.drawRoundRect(RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()), radius, radius, paint)
+            if (decoded != out) decoded.recycle()
+            roundedArtworkCache.put(key, out)
+            out
+        }.getOrNull()
+    }
+
+    private fun RemoteViews.setRoundedArtwork(
+        context: Context,
+        artworkRes: Int,
+        sizePx: Int,
+        cornerFraction: Float
+    ) {
+        val rounded = buildRoundedArtworkBitmap(context, artworkRes, sizePx, cornerFraction)
+        if (rounded != null) {
+            setImageViewBitmap(R.id.widget_artwork, rounded)
+        } else {
+            setImageViewResource(R.id.widget_artwork, artworkRes)
+        }
+    }
+
+    fun updateAppearance(
+        context: Context,
+        bgPreset: String,
+        opacity: Float,
+        accentPreset: String
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit {
+            putString(KEY_WIDGET_BG_PRESET, bgPreset)
+            putFloat(KEY_WIDGET_OPACITY, opacity.coerceIn(0.60f, 1.0f))
+            putString(KEY_APP_ACCENT, accentPreset)
+        }
+        refreshAllWidgetProviders(context)
+    }
 
     fun updateState(
         context: Context,
@@ -163,7 +256,10 @@ object VolnaWidgetUpdater {
         val artworkRes: Int,
         val audioFormat: String,
         val isLiked: Boolean,
-        val progressPercent: Int
+        val progressPercent: Int,
+        val bgRgb: Int,
+        val bgAlpha: Int,
+        val isDarkBg: Boolean
     )
 
     private fun readSnapshot(context: Context): WidgetSnapshot {
@@ -179,15 +275,61 @@ object VolnaWidgetUpdater {
         val pos = prefs.getLong(KEY_POS_MS, 0L)
         val dur = prefs.getLong(KEY_DUR_MS, 0L)
         val progressPct = if (dur > 0L) ((pos * 100L) / dur).toInt().coerceIn(0, 100) else 0
-        return WidgetSnapshot(title, artist, isPlaying, artRes, format, isLiked, progressPct)
+
+        val bgPreset = prefs.getString(KEY_WIDGET_BG_PRESET, "match_app") ?: "match_app"
+        val opacity = prefs.getFloat(KEY_WIDGET_OPACITY, 0.92f).coerceIn(0.60f, 1.0f)
+        val appAccent = prefs.getString(KEY_APP_ACCENT, "dynamic") ?: "dynamic"
+        val isSystemDark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+        val effectiveKey = if (bgPreset == "match_app") {
+            if (isSystemDark) {
+                when (appAccent) {
+                    "ocean" -> "ocean"
+                    "emerald" -> "emerald"
+                    "sunset" -> "sunset"
+                    "violet" -> "violet"
+                    else -> "obsidian"
+                }
+            } else {
+                "frost"
+            }
+        } else {
+            bgPreset
+        }
+
+        val (bgRgb, isDarkBg) = when (effectiveKey) {
+            "obsidian" -> 0xFF14181E.toInt() to true
+            "ocean" -> 0xFF0E2130.toInt() to true
+            "emerald" -> 0xFF0E241B.toInt() to true
+            "sunset" -> 0xFF281912.toInt() to true
+            "violet" -> 0xFF1E172E.toInt() to true
+            "frost" -> 0xFFF3F5F8.toInt() to false
+            else -> ContextCompat.getColor(context, R.color.widget_surface) to isSystemDark
+        }
+        val bgAlpha = (opacity * 255f).toInt().coerceIn(140, 255)
+
+        return WidgetSnapshot(title, artist, isPlaying, artRes, format, isLiked, progressPct, bgRgb, bgAlpha, isDarkBg)
+    }
+
+    private fun applyWidgetBackground(views: RemoteViews, s: WidgetSnapshot, hasTextViews: Boolean = true) {
+        views.setInt(R.id.widget_bg_layer, "setColorFilter", s.bgRgb)
+        views.setInt(R.id.widget_bg_layer, "setImageAlpha", s.bgAlpha)
+        if (hasTextViews) {
+            val titleColor = if (s.isDarkBg) 0xFFF2F6FA.toInt() else 0xFF141B22.toInt()
+            val subColor = if (s.isDarkBg) 0xFFB0C0CE.toInt() else 0xFF516070.toInt()
+            views.setTextColor(R.id.widget_title, titleColor)
+            views.setTextColor(R.id.widget_artist, subColor)
+        }
     }
 
     fun buildPillRemoteViews(context: Context): RemoteViews {
         val s = readSnapshot(context)
         return RemoteViews(context.packageName, R.layout.volna_widget).apply {
+            applyWidgetBackground(this, s)
             setTextViewText(R.id.widget_title, s.title)
             setTextViewText(R.id.widget_artist, s.artist)
-            setImageViewResource(R.id.widget_artwork, s.artworkRes)
+            setRoundedArtwork(context, s.artworkRes, sizePx = 160, cornerFraction = 0.26f)
             setImageViewResource(
                 R.id.widget_btn_play_pause,
                 if (s.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
@@ -202,10 +344,11 @@ object VolnaWidgetUpdater {
     fun buildExpandedRemoteViews(context: Context): RemoteViews {
         val s = readSnapshot(context)
         return RemoteViews(context.packageName, R.layout.volna_widget_expanded).apply {
+            applyWidgetBackground(this, s)
             setTextViewText(R.id.widget_title, s.title)
             setTextViewText(R.id.widget_artist, s.artist)
             setTextViewText(R.id.widget_format_badge, s.audioFormat)
-            setImageViewResource(R.id.widget_artwork, s.artworkRes)
+            setRoundedArtwork(context, s.artworkRes, sizePx = 220, cornerFraction = 0.24f)
             setProgressBar(R.id.widget_progress, 100, s.progressPercent, false)
             setImageViewResource(
                 R.id.widget_btn_play_pause,
@@ -226,9 +369,11 @@ object VolnaWidgetUpdater {
     fun buildSquareRemoteViews(context: Context): RemoteViews {
         val s = readSnapshot(context)
         return RemoteViews(context.packageName, R.layout.volna_widget_square).apply {
+            applyWidgetBackground(this, s, hasTextViews = false)
+            setInt(R.id.widget_artwork, "setImageAlpha", s.bgAlpha)
             setTextViewText(R.id.widget_title, s.title)
             setTextViewText(R.id.widget_artist, s.artist)
-            setImageViewResource(R.id.widget_artwork, s.artworkRes)
+            setRoundedArtwork(context, s.artworkRes, sizePx = 320, cornerFraction = 0.14f)
             setImageViewResource(
                 R.id.widget_btn_play_pause,
                 if (s.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
@@ -247,9 +392,10 @@ object VolnaWidgetUpdater {
     fun buildMixRemoteViews(context: Context): RemoteViews {
         val s = readSnapshot(context)
         return RemoteViews(context.packageName, R.layout.volna_widget_mix).apply {
+            applyWidgetBackground(this, s)
             setTextViewText(R.id.widget_title, s.title)
             setTextViewText(R.id.widget_artist, s.artist)
-            setImageViewResource(R.id.widget_artwork, s.artworkRes)
+            setRoundedArtwork(context, s.artworkRes, sizePx = 150, cornerFraction = 0.26f)
             setImageViewResource(
                 R.id.widget_btn_play_pause,
                 if (s.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play

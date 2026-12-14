@@ -3,7 +3,15 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/volna_widget_bg">
+    android:foreground="@drawable/volna_widget_border">
+
+    <ImageView
+        android:id="@+id/widget_bg_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/volna_widget_bg_mask" />
 
     <ImageView
         android:id="@+id/widget_artwork"

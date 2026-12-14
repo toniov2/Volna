@@ -220,6 +220,23 @@ class MusicRepository private constructor(appContext: Context) {
         )
     }
 
+    suspend fun updateTracksBatchMetadata(
+        trackIds: List<String>,
+        artist: String?,
+        album: String?,
+        genreTag: String?,
+        artworkUrl: String?
+    ) = withContext(Dispatchers.IO) {
+        if (trackIds.isEmpty()) return@withContext
+        dao.updateTracksBatchMetadata(
+            trackIds = trackIds,
+            artist = artist,
+            album = album,
+            genreTag = genreTag,
+            artworkUrl = artworkUrl
+        )
+    }
+
     suspend fun copyCoverArtFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             val coversDir = File(context.filesDir, "custom_covers").apply { mkdirs() }
@@ -252,8 +269,14 @@ class MusicRepository private constructor(appContext: Context) {
 
     suspend fun importAudioFolder(treeUri: Uri): Int {
         prefs.addWatchedFolderUri(treeUri.toString())
+        val settings = prefs.settingsFlow.first()
         val existing = dao.getExistingLocalStreamUris().toHashSet()
-        val entities = localImporter.importAudioFolder(treeUri, existing)
+        val entities = localImporter.importAudioFolder(
+            treeUri = treeUri,
+            existingUris = existing,
+            excludedFolderHints = settings.excludedFolderHints,
+            scanLrcSidecars = settings.autoScanLrcEnabled
+        )
         if (entities.isNotEmpty()) {
             dao.upsertTracks(entities)
         }
@@ -268,7 +291,12 @@ class MusicRepository private constructor(appContext: Context) {
         for (uriStr in settings.watchedFolderUris) {
             val treeUri = runCatching { uriStr.toUri() }.getOrNull() ?: continue
             val added = runCatching {
-                localImporter.importAudioFolder(treeUri, existing)
+                localImporter.importAudioFolder(
+                    treeUri = treeUri,
+                    existingUris = existing,
+                    excludedFolderHints = settings.excludedFolderHints,
+                    scanLrcSidecars = settings.autoScanLrcEnabled
+                )
             }.getOrDefault(emptyList())
             if (added.isNotEmpty()) {
                 dao.upsertTracks(added)
@@ -277,6 +305,42 @@ class MusicRepository private constructor(appContext: Context) {
             }
         }
         totalAdded
+    }
+
+    suspend fun rescanAllLrcAndMetadata(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val settings = prefs.settingsFlow.first()
+        val addedTracks = rescanWatchedFolders()
+        var updatedLyrics = 0
+        if (settings.autoScanLrcEnabled && settings.watchedFolderUris.isNotEmpty()) {
+            val localTracks = dao.observeAllTracks().first()
+                .filter { it.sourceType == TrackSource.LOCAL_FILE.name && it.lyrics.isNullOrBlank() }
+            for (track in localTracks) {
+                val foundLrc = localImporter.findSidecarLrcForTrack(settings.watchedFolderUris, track)
+                if (!foundLrc.isNullOrBlank()) {
+                    dao.updateLyrics(track.id, foundLrc)
+                    updatedLyrics++
+                }
+            }
+        }
+        addedTracks to updatedLyrics
+    }
+
+    suspend fun rebuildLocalDatabaseIndex(): Int = withContext(Dispatchers.IO) {
+        val existingLocal = dao.observeAllTracks().first()
+            .filter { it.sourceType == TrackSource.LOCAL_FILE.name }
+        val staleIds = existingLocal.filter { track ->
+            val raw = track.streamUri ?: return@filter false
+            if (!raw.startsWith("content://")) return@filter false
+            runCatching {
+                context.contentResolver.openFileDescriptor(raw.toUri(), "r")?.close()
+                false
+            }.getOrDefault(true)
+        }.map { it.id }
+        if (staleIds.isNotEmpty()) {
+            dao.deleteTracksBatch(staleIds)
+        }
+        rescanWatchedFolders()
+        staleIds.size
     }
 
     suspend fun createPlaylist(name: String, description: String, initialTrackIds: List<String> = emptyList()): String {
@@ -436,8 +500,9 @@ class MusicRepository private constructor(appContext: Context) {
     suspend fun startSpotifyLogin(): Result<Uri> {
         val verifier = SpotifyPkceHelper.generateCodeVerifier()
         val state = SpotifyPkceHelper.generateState()
-        val uri = SpotifyPkceHelper.buildAuthorizeUri(verifier, state)
-            ?: return Result.failure(IllegalStateException("SPOTIFY_CLIENT_ID не задан в Secrets"))
+        val clientId = prefs.getEffectiveSpotifyClientId()
+        val uri = SpotifyPkceHelper.buildAuthorizeUri(verifier, state, clientId)
+            ?: return Result.failure(IllegalStateException("Укажите SPOTIFY_CLIENT_ID"))
         prefs.savePkcePending(verifier, state)
         return Result.success(uri)
     }
@@ -455,8 +520,9 @@ class MusicRepository private constructor(appContext: Context) {
             return@withContext Result.failure(IllegalStateException("Некорректный state OAuth-сессии"))
         }
         return@withContext try {
+            val clientId = prefs.getEffectiveSpotifyClientId()
             val tokenRes = spotifyAuthApi.exchangeCode(
-                clientId = BuildConfig.SPOTIFY_CLIENT_ID,
+                clientId = clientId,
                 code = code,
                 redirectUri = SpotifyPkceHelper.REDIRECT_URI,
                 codeVerifier = verifier
@@ -477,8 +543,9 @@ class MusicRepository private constructor(appContext: Context) {
         }
         val refresh = prefs.getRefreshToken() ?: return "Bearer $token"
         return try {
+            val clientId = prefs.getEffectiveSpotifyClientId()
             val refreshed = spotifyAuthApi.refreshToken(
-                clientId = BuildConfig.SPOTIFY_CLIENT_ID,
+                clientId = clientId,
                 refreshToken = refresh
             )
             prefs.saveTokens(refreshed.accessToken, refreshed.refreshToken ?: refresh, refreshed.expiresIn)

@@ -1,18 +1,17 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
@@ -37,13 +36,14 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,7 +71,6 @@ import com.example.data.model.Playlist
 import com.example.data.model.SmartMixType
 import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
-import com.example.data.model.VolnaWrappedSummary
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.ui.components.AccountAvatarButton
 import com.example.ui.components.BluetoothBatteryChip
@@ -117,8 +116,10 @@ fun HomeScreen(
     onBluetoothChipClick: () -> Unit = {},
     onOpenSmartMix: (SmartMixType) -> Unit = {},
     onOpenInsights: () -> Unit = {},
-    wrappedSummary: VolnaWrappedSummary = VolnaWrappedSummary(),
-    onOpenWrapped: () -> Unit = {}
+    onOpenVersionDialog: () -> Unit = {},
+    collageTemplate: String = "cosmic_swirl",
+    autoSwitchCollage: Boolean = false,
+    smoothCornersEnabled: Boolean = true
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -139,13 +140,52 @@ fun HomeScreen(
         }
     }
 
-    val losslessTracks = remember(tracks, downloadedTracks, likedTracks, recentTracks) {
-        (tracks + downloadedTracks + likedTracks + recentTracks)
-            .distinctBy { it.id }
-            .filter {
-                it.audioFormat.uppercase() in setOf("FLAC", "WAV", "OPUS", "ALAC") ||
-                    it.sampleRateHz >= 48000
+    val effectiveCollageTemplate = remember(collageTemplate, autoSwitchCollage) {
+        if (!autoSwitchCollage) {
+            collageTemplate
+        } else {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            when (hour) {
+                in 5..11 -> "wave_mosaic"
+                in 12..17 -> "bento_grid"
+                in 18..21 -> "cosmic_swirl"
+                else -> "vinyl_stack"
             }
+        }
+    }
+
+    val allowedTrackIds = remember(tracks) {
+        tracks.asSequence().map { it.id }.toHashSet()
+    }
+
+    val filteredMostPlayed = remember(mostPlayedTracks, allowedTrackIds, selectedFilter) {
+        if (selectedFilter == LibraryFilter.ALL) mostPlayedTracks
+        else mostPlayedTracks.filter { it.id in allowedTrackIds }
+    }
+
+    val filteredRecent = remember(recentTracks, allowedTrackIds, selectedFilter) {
+        if (selectedFilter == LibraryFilter.ALL) recentTracks
+        else recentTracks.filter { it.id in allowedTrackIds }
+    }
+
+    val filteredPlaylists = remember(playlists, selectedFilter) {
+        when (selectedFilter) {
+            LibraryFilter.ALL, LibraryFilter.OFFLINE -> playlists
+            LibraryFilter.LOCAL -> playlists.filter { !it.isSpotifySynced }
+            LibraryFilter.SPOTIFY -> playlists.filter { it.isSpotifySynced }
+        }
+    }
+
+    val losslessTracks = remember(tracks, downloadedTracks, likedTracks, recentTracks, selectedFilter) {
+        val base = if (selectedFilter == LibraryFilter.ALL) {
+            (tracks + downloadedTracks + likedTracks + recentTracks).distinctBy { it.id }
+        } else {
+            tracks
+        }
+        base.filter {
+            it.audioFormat.uppercase() in setOf("FLAC", "WAV", "OPUS", "ALAC") ||
+                it.sampleRateHz >= 48000
+        }
     }
 
     val filterOptions = remember(strings) {
@@ -157,10 +197,15 @@ fun HomeScreen(
         )
     }
 
-    val collageTracks = remember(tracks, recentTracks, mostPlayedTracks) {
-        (mostPlayedTracks + recentTracks + tracks).distinctBy { it.id }.take(5)
+    val collageTracks = remember(tracks, filteredRecent, filteredMostPlayed, selectedFilter) {
+        if (selectedFilter == LibraryFilter.ALL) {
+            (filteredMostPlayed + filteredRecent + tracks).distinctBy { it.id }.take(5)
+        } else {
+            tracks.take(5)
+        }
     }
-    val roundedCoverShape = remember { RoundedCornerShape(16.dp) }
+    val cardCornerDp = if (smoothCornersEnabled) 18.dp else 11.dp
+    val roundedCoverShape = remember(cardCornerDp) { RoundedCornerShape(cardCornerDp) }
 
     LazyColumn(
         modifier = modifier
@@ -180,12 +225,14 @@ fun HomeScreen(
                 Surface(
                     onClick = {
                         hapticTap()
-                        onOpenAccountMenu()
+                        onOpenVersionDialog()
                     },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.minimumInteractiveComponentSize()
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("home_version_badge")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -202,7 +249,7 @@ fun HomeScreen(
                             text = when {
                                 offlineOnlyMode -> strings.statusOfflineActive
                                 authState.isConnected -> "${strings.statusSpotifyConnectedPrefix}${authState.userDisplayName ?: "OK"}"
-                                else -> strings.appName
+                                else -> strings.appBetaBadge
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
@@ -215,7 +262,7 @@ fun HomeScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TopActionCircleButton(
                         icon = Icons.Filled.FolderOpen,
@@ -234,24 +281,6 @@ fun HomeScreen(
                             onOpenEqualizer()
                         },
                         modifier = Modifier.testTag("quick_eq_button")
-                    )
-                    TopActionCircleButton(
-                        icon = Icons.Filled.BarChart,
-                        contentDescription = strings.statsInsightsTitle,
-                        onClick = {
-                            hapticTap()
-                            onOpenInsights()
-                        },
-                        modifier = Modifier.testTag("home_insights_button")
-                    )
-                    TopActionCircleButton(
-                        icon = Icons.Filled.Settings,
-                        contentDescription = strings.settingsTitle,
-                        onClick = {
-                            hapticTap()
-                            onOpenSettings()
-                        },
-                        modifier = Modifier.testTag("home_settings_button")
                     )
                     AccountAvatarButton(
                         authState = authState,
@@ -325,7 +354,7 @@ fun HomeScreen(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
                         .size(64.dp)
-                        .expressivePressBounce(shuffleInteraction, pressedScale = 0.88f)
+                        .expressivePressBounce(shuffleInteraction, pressedScale = 1.07f)
                         .minimumInteractiveComponentSize()
                         .testTag("quick_shuffle_button")
                 ) {
@@ -340,225 +369,7 @@ fun HomeScreen(
             }
         }
 
-        // 2b. Year-End Volna Wrapped Hero Card (visible in December or once activity exists)
-        if (wrappedSummary.isDecemberSeason || wrappedSummary.hasActivity) {
-            item {
-                val wrappedInteraction = remember { MutableInteractionSource() }
-                val wrappedTimeLabel = remember(wrappedSummary.totalListeningMs, strings.isEnglish) {
-                    val totalMins = (wrappedSummary.totalListeningMs / 60_000L).toInt()
-                    val hrs = totalMins / 60
-                    val mins = totalMins % 60
-                    if (hrs > 0) {
-                        if (strings.isEnglish) "${hrs}h ${mins}m" else "${hrs}ч ${mins}м"
-                    } else {
-                        "$totalMins ${strings.minUnitShort}"
-                    }
-                }
-                Surface(
-                    onClick = {
-                        hapticTap()
-                        onOpenWrapped()
-                    },
-                    interactionSource = wrappedInteraction,
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .expressivePressBounce(wrappedInteraction, pressedScale = 0.975f)
-                        .testTag("home_wrapped_banner")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Surface(
-                            shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 14f) },
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(46.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${strings.wrappedBannerTitle} ${wrappedSummary.year}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (wrappedSummary.hasActivity) {
-                                    "$wrappedTimeLabel • ${wrappedSummary.topArtist?.artist ?: strings.wrappedBannerSubtitle}"
-                                } else {
-                                    strings.wrappedBannerSubtitle
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = strings.wrappedOpenBtn,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2b. Year-End Volna Wrapped Hero Card (visible in December or once activity exists)
-        if (wrappedSummary.isDecemberSeason || wrappedSummary.hasActivity) {
-            item {
-                val wrappedInteraction = remember { MutableInteractionSource() }
-                val wrappedTimeLabel = remember(wrappedSummary.totalListeningMs, strings.isEnglish) {
-                    val totalMins = (wrappedSummary.totalListeningMs / 60_000L).toInt()
-                    val hrs = totalMins / 60
-                    val mins = totalMins % 60
-                    if (hrs > 0) {
-                        if (strings.isEnglish) "${hrs}h ${mins}m" else "${hrs}ч ${mins}м"
-                    } else {
-                        "$totalMins ${strings.minUnitShort}"
-                    }
-                }
-                Surface(
-                    onClick = {
-                        hapticTap()
-                        onOpenWrapped()
-                    },
-                    interactionSource = wrappedInteraction,
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .expressivePressBounce(wrappedInteraction, pressedScale = 0.975f)
-                        .testTag("home_wrapped_banner")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Surface(
-                            shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 14f) },
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(46.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${strings.wrappedBannerTitle} ${wrappedSummary.year}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (wrappedSummary.hasActivity) {
-                                    "$wrappedTimeLabel • ${wrappedSummary.topArtist?.artist ?: strings.wrappedBannerSubtitle}"
-                                } else {
-                                    strings.wrappedBannerSubtitle
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = strings.wrappedOpenBtn,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Pixel-style Organic 5-Cover Collage
-        if (collageTracks.isNotEmpty()) {
-            item {
-                HeroArtworkCollage(
-                    tracks = collageTracks,
-                    onTrackClick = { track ->
-                        hapticTap()
-                        onPlayTrack(track, collageTracks)
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        // 4. Neighbor-Bouncing Expressive Filter Chips
+        // 3. Neighbor-Bouncing Expressive Filter Chips (placed prominently above collage)
         item {
             ExpressiveFilterGroup(
                 options = filterOptions,
@@ -566,6 +377,22 @@ fun HomeScreen(
                 onSelect = onSelectFilter,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
+        }
+
+        // 4. Pixel-style Responsive Artwork Collage (4 selectable templates)
+        if (collageTracks.isNotEmpty()) {
+            item {
+                HeroArtworkCollage(
+                    tracks = collageTracks,
+                    template = effectiveCollageTemplate,
+                    smoothCorners = smoothCornersEnabled,
+                    onTrackClick = { track ->
+                        hapticTap()
+                        onPlayTrack(track, collageTracks)
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
         }
 
         // 5. DAILY MIX Banner + Top Featured Track Cards (matching Pixel Player)
@@ -581,13 +408,14 @@ fun HomeScreen(
                     }
                 },
                 interactionSource = dailyMixBannerInteraction,
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 12.dp, bottomEnd = 12.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp)
-                    .expressivePressBounce(dailyMixBannerInteraction, pressedScale = 0.98f)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
+                    .expressivePressBounce(dailyMixBannerInteraction, pressedScale = 1.025f)
                     .testTag("daily_mix_banner")
             ) {
                 Box(
@@ -597,18 +425,40 @@ fun HomeScreen(
                             Brush.horizontalGradient(
                                 colors = listOf(
                                     MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
                                 )
                             )
                         )
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        Surface(
+                            shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) },
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
                         Column(modifier = Modifier.weight(1f)) {
+                            val subtitleText = if (selectedFilter == LibraryFilter.ALL && tracks.isNotEmpty()) {
+                                "${strings.dailyMixSubtitle} • ${tracks.size} ${strings.tracksCountSuffix}"
+                            } else if (selectedFilter == LibraryFilter.ALL) {
+                                strings.dailyMixSubtitle
+                            } else {
+                                "${tracks.size} ${strings.tracksCountSuffix}"
+                            }
                             Text(
                                 text = strings.dailyMixTitle,
                                 style = MaterialTheme.typography.titleMedium,
@@ -616,17 +466,24 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = strings.dailyMixSubtitle,
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        // Stacked mini covers on the right
+                        // Stacked tilted mini covers on the right
                         val previewCovers = remember(tracks) { tracks.take(3) }
                         if (previewCovers.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
                                 previewCovers.forEachIndexed { idx, t ->
+                                    val tilt = when (idx) {
+                                        0 -> -7f
+                                        1 -> 3f
+                                        else -> 10f
+                                    }
                                     TrackArtwork(
                                         artworkResName = t.artworkResName,
                                         artworkUrl = t.artworkUrl,
@@ -635,6 +492,7 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .zIndex((3 - idx).toFloat())
+                                            .rotate(tilt)
                                             .border(
                                                 1.5.dp,
                                                 MaterialTheme.colorScheme.surface,
@@ -642,6 +500,36 @@ fun HomeScreen(
                                             )
                                     )
                                 }
+                            }
+                        }
+
+                        val mixShuffleInteraction = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = {
+                                hapticTap()
+                                val shuffled = tracks.shuffled()
+                                if (shuffled.isNotEmpty()) {
+                                    onPlayTrack(shuffled.first(), shuffled)
+                                } else {
+                                    onShuffleAll()
+                                }
+                            },
+                            interactionSource = mixShuffleInteraction,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .expressivePressBounce(mixShuffleInteraction, pressedScale = 1.07f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("daily_mix_shuffle_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shuffle,
+                                    contentDescription = strings.dailyMixShuffleCd,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
@@ -652,39 +540,52 @@ fun HomeScreen(
         // Featured Daily Mix Track Rows (or Empty State)
         if (tracks.isEmpty()) {
             item {
-                AnimatedVisibility(visible = true, enter = fadeIn() + slideInVertically()) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
-                        shape = RoundedCornerShape(24.dp),
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(24.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp)
+                        Icon(
+                            imageVector = Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = strings.emptyCategoryTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = strings.emptyCategorySubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                if (selectedFilter == LibraryFilter.SPOTIFY) onOpenAccountMenu()
+                                else onImportAudioClick()
+                            }
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = strings.emptyCategoryTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = strings.emptyCategorySubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = if (selectedFilter == LibraryFilter.SPOTIFY) {
+                                    strings.connectSpotifyBtn
+                                } else {
+                                    strings.actionFiles
+                                }
                             )
                         }
                     }
@@ -701,8 +602,7 @@ fun HomeScreen(
                     onPlayClick = { onPlayTrack(track, tracks) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) },
-                    modifier = Modifier.animateItem()
+                    onOpenActions = { onOpenTrackActions(track) }
                 )
             }
         }
@@ -724,7 +624,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
-                val firstPl = playlists.firstOrNull()
+                val firstPl = filteredPlaylists.firstOrNull()
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -738,17 +638,20 @@ fun HomeScreen(
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier
                             .weight(1f)
-                            .height(62.dp)
-                            .expressivePressBounce(likedInteraction)
+                            .height(64.dp)
+                            .expressivePressBounce(likedInteraction, pressedScale = 1.04f)
                             .minimumInteractiveComponentSize()
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(62.dp)
+                                    .size(46.dp)
+                                    .clip(remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) })
                                     .background(
                                         Brush.linearGradient(
                                             listOf(
@@ -762,7 +665,8 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Filled.Favorite,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
@@ -794,7 +698,7 @@ fun HomeScreen(
                     }
                 }
 
-                val secondRow = playlists.drop(1).take(2)
+                val secondRow = filteredPlaylists.drop(1).take(2)
                 if (secondRow.isNotEmpty()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -811,19 +715,19 @@ fun HomeScreen(
                     }
                 }
 
-                if (mostPlayedTracks.isNotEmpty() || losslessTracks.isNotEmpty()) {
+                if (filteredMostPlayed.isNotEmpty() || losslessTracks.isNotEmpty()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (mostPlayedTracks.isNotEmpty()) {
+                        if (filteredMostPlayed.isNotEmpty()) {
                             SmartMixTile(
                                 title = strings.smartMixTopPlayed,
-                                subtitle = "${mostPlayedTracks.size} ${strings.tracksCountSuffix}",
+                                subtitle = "${filteredMostPlayed.size} ${strings.tracksCountSuffix}",
                                 icon = Icons.Filled.LocalFireDepartment,
                                 gradientStart = MaterialTheme.colorScheme.tertiary,
                                 gradientEnd = MaterialTheme.colorScheme.primary,
-                                onClick = { onPlayTrack(mostPlayedTracks.first(), mostPlayedTracks) },
+                                onClick = { onPlayTrack(filteredMostPlayed.first(), filteredMostPlayed) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("smart_mix_top_played")
@@ -842,7 +746,7 @@ fun HomeScreen(
                                     .testTag("smart_mix_lossless")
                             )
                         }
-                        if (mostPlayedTracks.isEmpty() || losslessTracks.isEmpty()) {
+                        if (filteredMostPlayed.isEmpty() || losslessTracks.isEmpty()) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -883,7 +787,7 @@ fun HomeScreen(
         }
 
         // 7. Most Played Carousel
-        if (mostPlayedTracks.isNotEmpty()) {
+        if (filteredMostPlayed.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
@@ -899,10 +803,10 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(mostPlayedTracks, key = { "most_${it.id}" }) { track ->
+                    items(filteredMostPlayed, key = { "most_${it.id}" }) { track ->
                         val cardInteraction = remember { MutableInteractionSource() }
                         Surface(
-                            onClick = { onPlayTrack(track, mostPlayedTracks) },
+                            onClick = { onPlayTrack(track, filteredMostPlayed) },
                             interactionSource = cardInteraction,
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -913,8 +817,7 @@ fun HomeScreen(
                             ),
                             modifier = Modifier
                                 .width(136.dp)
-                                .animateItem()
-                                .expressivePressBounce(cardInteraction, pressedScale = 0.94f)
+                                .expressivePressBounce(cardInteraction, pressedScale = 1.04f)
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Box {
@@ -964,7 +867,7 @@ fun HomeScreen(
         }
 
         // 8. Recently Played Carousel
-        if (recentTracks.isNotEmpty()) {
+        if (filteredRecent.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
@@ -980,18 +883,17 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(recentTracks, key = { "recent_${it.id}" }) { track ->
+                    items(filteredRecent, key = { "recent_${it.id}" }) { track ->
                         val cardInteraction = remember { MutableInteractionSource() }
                         Surface(
-                            onClick = { onPlayTrack(track, recentTracks) },
+                            onClick = { onPlayTrack(track, filteredRecent) },
                             interactionSource = cardInteraction,
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .width(126.dp)
-                                .animateItem()
-                                .expressivePressBounce(cardInteraction, pressedScale = 0.94f)
+                                .expressivePressBounce(cardInteraction, pressedScale = 1.04f)
                         ) {
                             Column(modifier = Modifier.padding(6.dp)) {
                                 TrackArtwork(
@@ -1024,7 +926,7 @@ fun HomeScreen(
         }
 
         // 9. Featured Playlists
-        if (playlists.isNotEmpty()) {
+        if (filteredPlaylists.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
@@ -1040,7 +942,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(playlists, key = { it.id }) { playlist ->
+                    items(filteredPlaylists, key = { it.id }) { playlist ->
                         val cardInteraction = remember { MutableInteractionSource() }
                         Card(
                             onClick = { onOpenPlaylist(playlist) },
@@ -1052,8 +954,7 @@ fun HomeScreen(
                             shape = RoundedCornerShape(22.dp),
                             modifier = Modifier
                                 .width(164.dp)
-                                .animateItem()
-                                .expressivePressBounce(cardInteraction, pressedScale = 0.95f)
+                                .expressivePressBounce(cardInteraction, pressedScale = 1.035f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Box {
@@ -1068,8 +969,8 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
                                             .padding(8.dp)
-                                            .size(36.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .size(38.dp)
+                                            .clip(remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) })
                                             .background(MaterialTheme.colorScheme.primary),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -1142,8 +1043,7 @@ fun HomeScreen(
                     onPlayClick = { onPlayTrack(track, tracks) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) },
-                    modifier = Modifier.animateItem()
+                    onOpenActions = { onOpenTrackActions(track) }
                 )
             }
         }
@@ -1166,7 +1066,7 @@ private fun TopActionCircleButton(
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .size(40.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 0.88f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
             .minimumInteractiveComponentSize()
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -1182,140 +1082,305 @@ private fun TopActionCircleButton(
 @Composable
 private fun HeroArtworkCollage(
     tracks: List<Track>,
+    template: String,
+    smoothCorners: Boolean,
     onTrackClick: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val squircleShape = remember { PolygonShape(ExpressivePolygons.Squircle) }
-    val softRoundedSquare = remember { RoundedCornerShape(22.dp) }
+    val cardCorner = if (smoothCorners) 22.dp else 12.dp
+    val softRoundedSquare = remember(cardCorner) { RoundedCornerShape(cardCorner) }
     val pillCapsuleShape = remember { RoundedCornerShape(64.dp) }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(236.dp)
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.fillMaxWidth()
     ) {
-        // 1. Center Hero Pill/Stadium Artwork
-        tracks.getOrNull(0)?.let { t0 ->
-            val interaction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = { onTrackClick(t0) },
-                interactionSource = interaction,
-                shape = pillCapsuleShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 6.dp)
-                    .width(126.dp)
-                    .height(176.dp)
-                    .rotate(26f)
-                    .expressivePressBounce(interaction, pressedScale = 0.93f)
-            ) {
-                TrackArtwork(
-                    artworkResName = t0.artworkResName,
-                    artworkUrl = t0.artworkUrl,
-                    contentDescription = t0.title,
-                    shape = pillCapsuleShape,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
+        val boxWidth = maxWidth.coerceAtMost(440.dp)
+        Box(
+            modifier = Modifier
+                .width(boxWidth)
+                .height(236.dp)
+        ) {
+            when (template) {
+                "vinyl_stack" -> {
+                    tracks.getOrNull(1)?.let { t1 ->
+                        CollageTile(
+                            track = t1,
+                            shape = softRoundedSquare,
+                            onClick = { onTrackClick(t1) },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = 12.dp)
+                                .size(134.dp)
+                                .rotate(-14f)
+                        )
+                    }
+                    tracks.getOrNull(2)?.let { t2 ->
+                        CollageTile(
+                            track = t2,
+                            shape = softRoundedSquare,
+                            onClick = { onTrackClick(t2) },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .offset(x = (-12).dp)
+                                .size(134.dp)
+                                .rotate(14f)
+                        )
+                    }
+                    tracks.getOrNull(3)?.let { t3 ->
+                        CollageTile(
+                            track = t3,
+                            shape = CircleShape,
+                            onClick = { onTrackClick(t3) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = (-42).dp, y = 10.dp)
+                                .size(58.dp)
+                        )
+                    }
+                    tracks.getOrNull(4)?.let { t4 ->
+                        CollageTile(
+                            track = t4,
+                            shape = CircleShape,
+                            onClick = { onTrackClick(t4) },
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = 42.dp, y = (-10).dp)
+                                .size(58.dp)
+                        )
+                    }
+                    tracks.getOrNull(0)?.let { t0 ->
+                        CollageTile(
+                            track = t0,
+                            shape = CircleShape,
+                            onClick = { onTrackClick(t0) },
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(180.dp)
+                                .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                        )
+                    }
+                }
 
-        // 2. Top-Left Soft Circle
-        tracks.getOrNull(1)?.let { t1 ->
-            val interaction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = { onTrackClick(t1) },
-                interactionSource = interaction,
-                shape = CircleShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = 12.dp, y = 18.dp)
-                    .size(54.dp)
-                    .expressivePressBounce(interaction, pressedScale = 0.90f)
-            ) {
-                TrackArtwork(
-                    artworkResName = t1.artworkResName,
-                    artworkUrl = t1.artworkUrl,
-                    contentDescription = t1.title,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
+                "wave_mosaic" -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .fillMaxWidth()
+                        ) {
+                            tracks.getOrNull(0)?.let { t0 ->
+                                CollageTile(
+                                    track = t0,
+                                    shape = RoundedCornerShape(topStart = cardCorner + 6.dp, topEnd = cardCorner, bottomStart = 12.dp, bottomEnd = cardCorner),
+                                    onClick = { onTrackClick(t0) },
+                                    modifier = Modifier
+                                        .weight(1.45f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                            tracks.getOrNull(1)?.let { t1 ->
+                                CollageTile(
+                                    track = t1,
+                                    shape = RoundedCornerShape(cardCorner),
+                                    onClick = { onTrackClick(t1) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .fillMaxWidth()
+                        ) {
+                            listOfNotNull(tracks.getOrNull(2), tracks.getOrNull(3), tracks.getOrNull(4)).forEach { itemTrack ->
+                                CollageTile(
+                                    track = itemTrack,
+                                    shape = softRoundedSquare,
+                                    onClick = { onTrackClick(itemTrack) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                }
 
-        // 3. Middle-Right Accent Circle
-        tracks.getOrNull(2)?.let { t2 ->
-            val interaction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = { onTrackClick(t2) },
-                interactionSource = interaction,
-                shape = CircleShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-10).dp, y = 52.dp)
-                    .size(60.dp)
-                    .expressivePressBounce(interaction, pressedScale = 0.90f)
-            ) {
-                TrackArtwork(
-                    artworkResName = t2.artworkResName,
-                    artworkUrl = t2.artworkUrl,
-                    contentDescription = t2.title,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
+                "bento_grid" -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        tracks.getOrNull(0)?.let { t0 ->
+                            CollageTile(
+                                track = t0,
+                                shape = RoundedCornerShape(cardCorner + 4.dp),
+                                onClick = { onTrackClick(t0) },
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) {
+                                tracks.getOrNull(1)?.let { t1 ->
+                                    CollageTile(
+                                        track = t1,
+                                        shape = softRoundedSquare,
+                                        onClick = { onTrackClick(t1) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                                tracks.getOrNull(2)?.let { t2 ->
+                                    CollageTile(
+                                        track = t2,
+                                        shape = CircleShape,
+                                        onClick = { onTrackClick(t2) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) {
+                                tracks.getOrNull(3)?.let { t3 ->
+                                    CollageTile(
+                                        track = t3,
+                                        shape = squircleShape,
+                                        onClick = { onTrackClick(t3) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                                tracks.getOrNull(4)?.let { t4 ->
+                                    CollageTile(
+                                        track = t4,
+                                        shape = softRoundedSquare,
+                                        onClick = { onTrackClick(t4) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
-        // 4. Bottom-Left Tilted Rounded Square
-        tracks.getOrNull(3)?.let { t3 ->
-            val interaction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = { onTrackClick(t3) },
-                interactionSource = interaction,
-                shape = softRoundedSquare,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = 16.dp, y = (-12).dp)
-                    .size(96.dp)
-                    .rotate(-12f)
-                    .expressivePressBounce(interaction, pressedScale = 0.92f)
-            ) {
-                TrackArtwork(
-                    artworkResName = t3.artworkResName,
-                    artworkUrl = t3.artworkUrl,
-                    contentDescription = t3.title,
-                    shape = softRoundedSquare,
-                    modifier = Modifier.fillMaxSize()
-                )
+                else -> {
+                    tracks.getOrNull(0)?.let { t0 ->
+                        CollageTile(
+                            track = t0,
+                            shape = pillCapsuleShape,
+                            onClick = { onTrackClick(t0) },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 6.dp)
+                                .width(126.dp)
+                                .height(176.dp)
+                                .rotate(26f)
+                        )
+                    }
+                    tracks.getOrNull(1)?.let { t1 ->
+                        CollageTile(
+                            track = t1,
+                            shape = CircleShape,
+                            onClick = { onTrackClick(t1) },
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = 12.dp, y = 18.dp)
+                                .size(54.dp)
+                        )
+                    }
+                    tracks.getOrNull(2)?.let { t2 ->
+                        CollageTile(
+                            track = t2,
+                            shape = CircleShape,
+                            onClick = { onTrackClick(t2) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = (-10).dp, y = 52.dp)
+                                .size(60.dp)
+                        )
+                    }
+                    tracks.getOrNull(3)?.let { t3 ->
+                        CollageTile(
+                            track = t3,
+                            shape = softRoundedSquare,
+                            onClick = { onTrackClick(t3) },
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = 16.dp, y = (-12).dp)
+                                .size(96.dp)
+                                .rotate(-12f)
+                        )
+                    }
+                    tracks.getOrNull(4)?.let { t4 ->
+                        CollageTile(
+                            track = t4,
+                            shape = squircleShape,
+                            onClick = { onTrackClick(t4) },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = (-16).dp, y = (-8).dp)
+                                .size(90.dp)
+                        )
+                    }
+                }
             }
         }
+    }
+}
 
-        // 5. Bottom-Right Organic Squircle
-        tracks.getOrNull(4)?.let { t4 ->
-            val interaction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = { onTrackClick(t4) },
-                interactionSource = interaction,
-                shape = squircleShape,
-                color = Color.Transparent,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = (-16).dp, y = (-8).dp)
-                    .size(90.dp)
-                    .expressivePressBounce(interaction, pressedScale = 0.92f)
-            ) {
-                TrackArtwork(
-                    artworkResName = t4.artworkResName,
-                    artworkUrl = t4.artworkUrl,
-                    contentDescription = t4.title,
-                    shape = squircleShape,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
+@Composable
+private fun CollageTile(
+    track: Track,
+    shape: androidx.compose.ui.graphics.Shape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = shape,
+        color = Color.Transparent,
+        modifier = modifier.expressivePressBounce(interaction, pressedScale = 1.045f)
+    ) {
+        TrackArtwork(
+            artworkResName = track.artworkResName,
+            artworkUrl = track.artworkUrl,
+            contentDescription = track.title,
+            shape = shape,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -1327,6 +1392,7 @@ private fun QuickMixPlaylistTile(
 ) {
     val strings = rememberAppStrings()
     val interactionSource = remember { MutableInteractionSource() }
+    val squircleShape = remember { PolygonShape(ExpressivePolygons.Squircle) }
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
@@ -1334,23 +1400,25 @@ private fun QuickMixPlaylistTile(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
-            .height(62.dp)
-            .expressivePressBounce(interactionSource)
+            .height(64.dp)
+            .expressivePressBounce(interactionSource, pressedScale = 1.04f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp)
         ) {
             TrackArtwork(
                 artworkResName = playlist.artworkResName,
                 artworkUrl = playlist.artworkUrl,
                 contentDescription = playlist.name,
-                shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
-                modifier = Modifier.size(62.dp)
+                shape = squircleShape,
+                modifier = Modifier.size(48.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.padding(end = 8.dp)) {
+            Column(modifier = Modifier.padding(end = 6.dp)) {
                 Text(
                     text = playlist.name,
                     style = MaterialTheme.typography.titleSmall,
@@ -1380,6 +1448,7 @@ private fun SmartMixTile(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val cloverShape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) }
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
@@ -1388,28 +1457,32 @@ private fun SmartMixTile(
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
         modifier = modifier
-            .height(62.dp)
-            .expressivePressBounce(interactionSource)
+            .height(64.dp)
+            .expressivePressBounce(interactionSource, pressedScale = 1.04f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(62.dp)
+                    .size(46.dp)
+                    .clip(cloverShape)
                     .background(Brush.linearGradient(listOf(gradientStart, gradientEnd))),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(21.dp)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.padding(end = 8.dp)) {
+            Column(modifier = Modifier.padding(end = 6.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,

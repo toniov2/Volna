@@ -153,25 +153,3 @@ data class ListeningLogEntity(
     val month: Int,
     val hourOfDay: Int
 )
-
-
-@Entity(
-    tableName = "listening_logs",
-    indices = [Index("year"), Index("trackId")]
-)
-data class ListeningLogEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val trackId: String,
-    val trackTitle: String,
-    val artist: String,
-    val genreTag: String,
-    val audioFormat: String,
-    val artworkResName: String? = null,
-    val artworkUrl: String? = null,
-    val listenedMs: Long,
-    val timestampMs: Long,
-    val year: Int,
-    val month: Int,
-    val hourOfDay: Int
-)
-
