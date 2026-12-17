@@ -661,6 +661,11 @@ interface AppStrings {
     val profileRemovePhotoBtn: String
     val profileSaveBtn: String
     val profileSavedToast: String
+    val filterResetBtn: String
+    val onboardingAudioPermTitle: String
+    val onboardingAudioPermGranted: String
+    val onboardingAudioPermBtn: String
+    val onboardingSpotifyDevHint: String
 
     fun wrappedMonthName(monthOneBased: Int): String = if (isEnglish) {
         when (monthOneBased) {
@@ -1314,6 +1319,11 @@ object RussianStrings : AppStrings {
     override val profileRemovePhotoBtn: String = "Удалить фото"
     override val profileSaveBtn: String = "Сохранить"
     override val profileSavedToast: String = "Профиль обновлён"
+    override val filterResetBtn: String = "Сбросить фильтр"
+    override val onboardingAudioPermTitle: String = "Доступ к памяти устройства"
+    override val onboardingAudioPermGranted: String = "Доступ к аудиотеке разрешён"
+    override val onboardingAudioPermBtn: String = "Разрешить и найти"
+    override val onboardingSpotifyDevHint: String = "4. В Dashboard → User Management добавьте свой email Spotify (для Dev Mode)."
 }
 
 object EnglishStrings : AppStrings {
@@ -1938,6 +1948,11 @@ object EnglishStrings : AppStrings {
     override val profileRemovePhotoBtn: String = "Remove Photo"
     override val profileSaveBtn: String = "Save"
     override val profileSavedToast: String = "Profile updated"
+    override val filterResetBtn: String = "Reset filter"
+    override val onboardingAudioPermTitle: String = "Device Audio Access"
+    override val onboardingAudioPermGranted: String = "Audio library access granted"
+    override val onboardingAudioPermBtn: String = "Allow & Scan"
+    override val onboardingSpotifyDevHint: String = "4. Add your Spotify email in Dashboard → User Management (required in Dev Mode)."
 }
 
 fun resolveAppStrings(languagePref: String): AppStrings {

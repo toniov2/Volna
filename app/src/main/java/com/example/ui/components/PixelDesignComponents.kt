@@ -9,11 +9,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,10 +51,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,15 +69,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.graphics.shapes.Morph
 import com.example.ui.theme.ExpressivePolygons
+import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.PolygonShape
 
+private val PixelGroupSingleShape = RoundedCornerShape(20.dp)
+private val PixelGroupTopShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+private val PixelGroupBottomShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+private val PixelGroupMiddleShape = RoundedCornerShape(6.dp)
+
 fun pixelGroupShape(index: Int, count: Int): RoundedCornerShape {
-    if (count <= 1) return RoundedCornerShape(20.dp)
+    if (count <= 1) return PixelGroupSingleShape
     return when (index) {
-        0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-        count - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
-        else -> RoundedCornerShape(6.dp)
+        0 -> PixelGroupTopShape
+        count - 1 -> PixelGroupBottomShape
+        else -> PixelGroupMiddleShape
     }
 }
 
@@ -159,6 +170,19 @@ fun PixelGroupedNavRow(
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val badgeMorph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
+    val badgeBuffer = remember { MorphPathBuffer() }
+    val badgeMorphProgressState = animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.36f, stiffness = Spring.StiffnessMediumLow),
+        label = "navRowBadgeMorph"
+    )
+    val badgeRotState = animateFloatAsState(
+        targetValue = if (isPressed) 26f else 0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+        label = "navRowBadgeRot"
+    )
     Surface(
         onClick = {
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -171,7 +195,7 @@ fun PixelGroupedNavRow(
         border = border,
         modifier = modifier
             .fillMaxWidth()
-            .expressivePressBounce(interaction, pressedScale = 1.015f)
+            .expressivePressBounce(interaction, pressedScale = 1.022f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
@@ -184,8 +208,16 @@ fun PixelGroupedNavRow(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(CircleShape)
-                    .background(badgeColor)
+                    .drawBehind {
+                        val p = badgeBuffer.build(
+                            morph = badgeMorph,
+                            progress = badgeMorphProgressState.value,
+                            width = size.width,
+                            height = size.height,
+                            rotationDegrees = badgeRotState.value
+                        )
+                        drawPath(path = p, color = badgeColor)
+                    }
             ) {
                 Icon(
                     imageVector = icon,
@@ -256,16 +288,32 @@ fun PixelGroupedSwitchRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val switchBadgeMorph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Squircle) }
+    val switchBadgeBuffer = remember { MorphPathBuffer() }
+    val switchMorphProgressState = animateFloatAsState(
+        targetValue = if (isPressed || checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow),
+        label = "switchBadgeMorph"
+    )
+    val switchBadgeRotState = animateFloatAsState(
+        targetValue = if (isPressed) 22f else if (checked) 10f else 0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+        label = "switchBadgeRot"
+    )
     Surface(
         onClick = {
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onCheckedChange(!checked)
         },
+        interactionSource = interaction,
         shape = shape,
         color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
+            .expressivePressBounce(interaction, pressedScale = 1.02f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
@@ -283,8 +331,16 @@ fun PixelGroupedSwitchRow(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
-                        .background(badgeColor)
+                        .drawBehind {
+                            val p = switchBadgeBuffer.build(
+                                morph = switchBadgeMorph,
+                                progress = switchMorphProgressState.value,
+                                width = size.width,
+                                height = size.height,
+                                rotationDegrees = switchBadgeRotState.value
+                            )
+                            drawPath(path = p, color = badgeColor)
+                        }
                 ) {
                     Icon(
                         imageVector = icon,
@@ -487,16 +543,21 @@ fun VolnaConfirmDialog(
         badgeColor = if (isDestructive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
         badgeTint = if (isDestructive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
         dismissButton = {
+            val cancelInt = remember { MutableInteractionSource() }
             FilledTonalButton(
                 onClick = onDismiss,
-                shape = CircleShape
+                interactionSource = cancelInt,
+                shape = CircleShape,
+                modifier = Modifier.expressivePressBounce(cancelInt, pressedScale = 1.05f)
             ) {
                 Text(cancelLabel)
             }
         },
         confirmButton = {
+            val confirmInt = remember { MutableInteractionSource() }
             Button(
                 onClick = onConfirm,
+                interactionSource = confirmInt,
                 shape = CircleShape,
                 colors = if (isDestructive) {
                     ButtonDefaults.buttonColors(
@@ -506,7 +567,9 @@ fun VolnaConfirmDialog(
                 } else {
                     ButtonDefaults.buttonColors()
                 },
-                modifier = if (confirmTestTag != null) Modifier.testTag(confirmTestTag) else Modifier
+                modifier = Modifier
+                    .expressivePressBounce(confirmInt, pressedScale = 1.05f)
+                    .then(if (confirmTestTag != null) Modifier.testTag(confirmTestTag) else Modifier)
             ) {
                 Text(confirmLabel, fontWeight = FontWeight.Bold)
             }

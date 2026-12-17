@@ -34,14 +34,14 @@ class BundledAudioSeeder(
         if (dao.getTrackCount() > 0) {
             val legacyTrack = dao.getTrackById("bundled_acoustic_linen")
             if (legacyTrack != null &&
-                (legacyTrack.artist == "Лесной Струнный" || legacyTrack.title == "Утренний сад")
+                (legacyTrack.artist == "Лесной Струнный" || legacyTrack.title == "Утренний сад" || legacyTrack.genreTag == "Чиллаут")
             ) {
                 dao.updateTrackMetadata(
                     trackId = "bundled_acoustic_linen",
                     title = "Солнечный бриз",
                     artist = "Лазурный Горизонт",
                     album = "Летний Эфир",
-                    genreTag = "Чиллаут",
+                    genreTag = "Акустика • Чиллаут",
                     artworkUrl = legacyTrack.artworkUrl
                 )
             }
@@ -113,7 +113,7 @@ class BundledAudioSeeder(
                 title = "Солнечный бриз",
                 artist = "Лазурный Горизонт",
                 album = "Летний Эфир",
-                genreTag = "Чиллаут",
+                genreTag = "Акустика • Чиллаут",
                 artworkResName = "img_cover_acoustic_1796959186189",
                 baseFreqs = doubleArrayOf(261.63, 329.63, 392.0, 493.88),
                 tempoHz = 1.0,

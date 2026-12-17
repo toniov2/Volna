@@ -117,7 +117,10 @@ fun OnboardingScreen(
     onSaveCustomClientId: (String) -> Unit,
     onConnectSpotify: () -> Unit,
     onComplete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasAudioPermission: Boolean = false,
+    onRequestAudioPermission: () -> Unit = {},
+    onScanDeviceAudio: () -> Unit = {}
 ) {
     val strings = rememberAppStrings()
     val context = LocalContext.current
@@ -485,6 +488,62 @@ fun OnboardingScreen(
                                         }
                                     }
 
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                                        border = BorderStroke(0.8.dp, pageAccent.copy(alpha = 0.24f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = strings.onboardingAudioPermTitle,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = if (hasAudioPermission) strings.onboardingAudioPermGranted else strings.onboardingLocalSub,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (hasAudioPermission) {
+                                                FilledTonalButton(
+                                                    onClick = onScanDeviceAudio,
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    modifier = Modifier.testTag("onboarding_scan_device_button")
+                                                ) {
+                                                    Text(
+                                                        text = strings.settingsScanDeviceBtn,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            } else {
+                                                FilledTonalButton(
+                                                    onClick = onRequestAudioPermission,
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    modifier = Modifier.testTag("onboarding_request_perm_button")
+                                                ) {
+                                                    Text(
+                                                        text = strings.onboardingAudioPermBtn,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.fillMaxWidth()
@@ -673,6 +732,7 @@ fun OnboardingScreen(
                                                     Text(strings.onboardingSpotifyStep1, style = MaterialTheme.typography.bodySmall)
                                                     Text(strings.onboardingSpotifyStep2, style = MaterialTheme.typography.bodySmall)
                                                     Text(strings.onboardingSpotifyStep3, style = MaterialTheme.typography.bodySmall)
+                                                    Text(strings.onboardingSpotifyDevHint, style = MaterialTheme.typography.bodySmall)
                                                     Spacer(modifier = Modifier.height(2.dp))
                                                     FilledTonalButton(
                                                         onClick = {

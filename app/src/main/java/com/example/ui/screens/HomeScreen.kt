@@ -60,6 +60,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -97,6 +98,7 @@ import com.example.ui.components.AccountAvatarButton
 import com.example.ui.components.AnimatedMorphingShapeRibbon
 import com.example.ui.components.BluetoothBatteryChip
 import com.example.ui.components.CompactPlayingBars
+import com.example.ui.components.ExpressiveFilterGroup
 import com.example.ui.components.FormatBadge
 import com.example.ui.components.LiveAnimatedWaveBadge
 import com.example.ui.components.LocalBottomOverlayPadding
@@ -152,6 +154,7 @@ fun HomeScreen(
     autoSwitchCollage: Boolean = false,
     smoothCornersEnabled: Boolean = true,
     animationsLevel: String = "expressive",
+    isAmbientActive: Boolean = true,
     customDisplayName: String = "",
     customAvatarUri: String? = null
 ) {
@@ -159,9 +162,10 @@ fun HomeScreen(
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val ambientAnimations = animationsLevel != "minimal" && isAmbientActive
 
-    fun hapticTap() {
-        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    val hapticTap = remember(haptics, hapticsEnabled) {
+        { if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     }
 
     val greetingText = remember(strings) {
@@ -238,15 +242,38 @@ fun HomeScreen(
     val cookie8BadgeShape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) }
     val dailyMixTracks = remember(tracks) { tracks.take(5) }
     val remainingTracks = remember(tracks) { if (tracks.size > 5) tracks.drop(5) else emptyList() }
+    val homeFilterOptions = remember(strings) {
+        listOf(
+            LibraryFilter.ALL to strings.filterAll,
+            LibraryFilter.OFFLINE to strings.filterOffline,
+            LibraryFilter.LOCAL to strings.filterLocal,
+            LibraryFilter.SPOTIFY to strings.filterSpotify
+        )
+    }
 
-    LazyColumn(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(bottom = bottomOverlayPadding + 16.dp)
+            .background(MaterialTheme.colorScheme.background)
     ) {
+        val gridColumns = when {
+            maxWidth >= 840.dp -> 4
+            maxWidth >= 540.dp -> 2
+            else -> 1
+        }
+        val mixesPerRow = if (gridColumns >= 4) 4 else 2
+        val gridTrackShape = remember(cardCornerDp) { RoundedCornerShape(cardCornerDp) }
+        val chunkedRemaining = remember(remainingTracks, gridColumns) {
+            if (gridColumns > 1) remainingTracks.chunked(gridColumns) else emptyList()
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomOverlayPadding + 16.dp)
+        ) {
         // 1. Pixel Player-style Top Bar: Status Pill on Left + Action Circles & Account Avatar on Right
-        item {
+        item(key = "home_top_bar", contentType = "top_bar") {
+            val versionBadgeInteraction = remember { MutableInteractionSource() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -259,10 +286,12 @@ fun HomeScreen(
                         hapticTap()
                         onOpenVersionDialog()
                     },
+                    interactionSource = versionBadgeInteraction,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
+                        .expressivePressBounce(versionBadgeInteraction, pressedScale = 1.045f)
                         .minimumInteractiveComponentSize()
                         .testTag("home_version_badge")
                 ) {
@@ -271,7 +300,7 @@ fun HomeScreen(
                         modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
                     ) {
                         LiveAnimatedWaveBadge(
-                            isAnimated = animationsLevel != "minimal",
+                            isAnimated = ambientAnimations,
                             waveColor = MaterialTheme.colorScheme.primary,
                             secondaryWaveColor = MaterialTheme.colorScheme.tertiary,
                             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -331,7 +360,7 @@ fun HomeScreen(
         }
 
         if (bluetoothInfo.isConnected) {
-            item {
+            item(key = "home_bluetooth_chip", contentType = "bluetooth_chip") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -349,7 +378,7 @@ fun HomeScreen(
         }
 
         // 2. Editorial Hero Mix Header + Shuffle Circle Button
-        item {
+        item(key = "home_hero_header", contentType = "hero_header") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -377,7 +406,7 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     AnimatedMorphingShapeRibbon(
-                        isAnimated = animationsLevel != "minimal",
+                        isAnimated = ambientAnimations,
                         interactive = true
                     )
                 }
@@ -411,24 +440,41 @@ fun HomeScreen(
 
         // 3. Pixel-style Responsive Artwork Collage (4 selectable templates)
         if (collageTracks.isNotEmpty()) {
-            item {
-                HeroArtworkCollage(
-                    tracks = collageTracks,
-                    template = effectiveCollageTemplate,
-                    smoothCorners = smoothCornersEnabled,
-                    animationsLevel = animationsLevel,
-                    onTrackClick = { track ->
-                        hapticTap()
-                        onPlayTrack(track, collageTracks)
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+            item(key = "home_hero_collage", contentType = "hero_collage") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    HeroArtworkCollage(
+                        tracks = collageTracks,
+                        template = effectiveCollageTemplate,
+                        smoothCorners = smoothCornersEnabled,
+                        animationsLevel = if (isAmbientActive) animationsLevel else "minimal",
+                        onTrackClick = { track ->
+                            hapticTap()
+                            onPlayTrack(track, collageTracks)
+                        },
+                        modifier = Modifier
+                            .widthIn(max = 520.dp)
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
             }
+        }
+
+        // 4. Quick Source Filter Chips (All / Offline / Local / Spotify)
+        item(key = "home_filters", contentType = "filter_group") {
+            ExpressiveFilterGroup(
+                options = homeFilterOptions,
+                selected = selectedFilter,
+                onSelect = onSelectFilter,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+            )
         }
 
         // 5. Pixel Player Unified DAILY MIX Card
         if (tracks.isEmpty()) {
-            item {
+            item(key = "home_empty_state", contentType = "empty_state") {
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -463,31 +509,57 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = {
-                                if (selectedFilter == LibraryFilter.SPOTIFY) onOpenAccountMenu()
-                                else onImportAudioClick()
-                            }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (selectedFilter == LibraryFilter.SPOTIFY) {
-                                    strings.connectSpotifyBtn
-                                } else {
-                                    strings.actionFiles
+                            Button(
+                                onClick = {
+                                    if (selectedFilter == LibraryFilter.SPOTIFY) onOpenAccountMenu()
+                                    else onImportAudioClick()
                                 }
-                            )
+                            ) {
+                                Text(
+                                    text = if (selectedFilter == LibraryFilter.SPOTIFY) {
+                                        strings.connectSpotifyBtn
+                                    } else {
+                                        strings.actionFiles
+                                    }
+                                )
+                            }
+                            if (selectedFilter != LibraryFilter.ALL) {
+                                OutlinedButton(
+                                    onClick = { onSelectFilter(LibraryFilter.ALL) },
+                                    shape = CircleShape,
+                                    modifier = Modifier.testTag("home_reset_filter_button")
+                                ) {
+                                    Text(strings.filterResetBtn)
+                                }
+                            }
                         }
                     }
                 }
             }
         } else {
-            item {
+            item(key = "home_daily_mix", contentType = "daily_mix") {
                 val dailyMixBannerInteraction = remember { MutableInteractionSource() }
                 val rowArtShape = remember(cardCornerDp) { RoundedCornerShape(10.dp) }
+                val cs = MaterialTheme.colorScheme
+                val bannerBrush = remember(cs.primaryContainer, cs.tertiaryContainer) {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            cs.primaryContainer.copy(alpha = 0.92f),
+                            cs.tertiaryContainer.copy(alpha = 0.72f)
+                        )
+                    )
+                }
+                val emblemMorph = remember { Morph(ExpressivePolygons.Cookie8, ExpressivePolygons.Cookie8) }
+                val emblemBuffer = remember { MorphPathBuffer() }
+                val emblemColor = cs.primary
                 Surface(
                     shape = RoundedCornerShape(26.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    color = cs.surfaceContainerLow,
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.14f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -497,14 +569,8 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
-                                        )
-                                    )
-                                )
+                                .background(bannerBrush)
+                                .expressivePressBounce(dailyMixBannerInteraction, pressedScale = 1.012f)
                                 .clickable(
                                     interactionSource = dailyMixBannerInteraction,
                                     indication = null,
@@ -521,9 +587,9 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                val liveEmblemRot = if (animationsLevel != "minimal" && playbackState.isPlaying) {
+                                val liveEmblemRotState = if (ambientAnimations && playbackState.isPlaying) {
                                     val inf = rememberInfiniteTransition(label = "dailyMixBadgeSpin")
-                                    val rot by inf.animateFloat(
+                                    inf.animateFloat(
                                         initialValue = 0f,
                                         targetValue = 360f,
                                         animationSpec = infiniteRepeatable(
@@ -532,8 +598,7 @@ fun HomeScreen(
                                         ),
                                         label = "dailyMixSpinDeg"
                                     )
-                                    rot
-                                } else 0f
+                                } else null
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.size(46.dp)
@@ -541,14 +606,21 @@ fun HomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .graphicsLayer { rotationZ = liveEmblemRot }
-                                            .clip(cookie8BadgeShape)
-                                            .background(MaterialTheme.colorScheme.primary)
+                                            .drawBehind {
+                                                val p = emblemBuffer.build(
+                                                    morph = emblemMorph,
+                                                    progress = 0f,
+                                                    width = size.width,
+                                                    height = size.height,
+                                                    rotationDegrees = 10f + (liveEmblemRotState?.value ?: 0f)
+                                                )
+                                                drawPath(path = p, color = emblemColor)
+                                            }
                                     )
                                     Icon(
                                         imageVector = Icons.Filled.PlayArrow,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        tint = cs.onPrimary,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -787,7 +859,7 @@ fun HomeScreen(
         }
 
         // 6. Quick 2-column Mixes Grid
-        item {
+        item(key = "home_quick_mixes_header", contentType = "section_header") {
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = strings.sectionQuickMixes,
@@ -798,135 +870,122 @@ fun HomeScreen(
             )
         }
 
-        item {
+        item(key = "home_quick_mixes_grid", contentType = "quick_mixes_grid") {
+            val cs = MaterialTheme.colorScheme
+            val likedBrush = remember(cs.primary, cs.tertiary) {
+                Brush.linearGradient(listOf(cs.primary, cs.tertiary))
+            }
+            val topMixPlaylists = remember(filteredPlaylists) { filteredPlaylists.take(3) }
+            val hasTopPlayed = filteredMostPlayed.isNotEmpty()
+            val hasLossless = losslessTracks.isNotEmpty()
+            val totalTileCount = 1 + topMixPlaylists.size + (if (hasTopPlayed) 1 else 0) + (if (hasLossless) 1 else 0)
+            val rowCount = (totalTileCount + mixesPerRow - 1) / mixesPerRow
+
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
-                val firstPl = filteredPlaylists.firstOrNull()
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val likedInteraction = remember { MutableInteractionSource() }
-                    Surface(
-                        onClick = onOpenLikedCollection,
-                        interactionSource = likedInteraction,
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(64.dp)
-                            .expressivePressBounce(likedInteraction, pressedScale = 1.04f)
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) })
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.primary,
-                                                MaterialTheme.colorScheme.tertiary
-                                            )
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
+                @Composable
+                fun renderQuickMixTileAt(tileIdx: Int, tileMod: Modifier) {
+                    val playlistEnd = 1 + topMixPlaylists.size
+                    when {
+                        tileIdx == 0 -> {
+                            val likedInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = onOpenLikedCollection,
+                                interactionSource = likedInteraction,
+                                shape = RoundedCornerShape(18.dp),
+                                color = cs.primaryContainer.copy(alpha = 0.85f),
+                                contentColor = cs.onPrimaryContainer,
+                                modifier = tileMod
+                                    .height(64.dp)
+                                    .expressivePressBounce(likedInteraction, pressedScale = 1.04f)
+                                    .minimumInteractiveComponentSize()
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Favorite,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.padding(end = 8.dp)) {
-                                Text(
-                                    text = strings.likedTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "${likedTracks.size} ${strings.tracksCountSuffix}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(cookie8BadgeShape)
+                                            .background(likedBrush),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Favorite,
+                                            contentDescription = null,
+                                            tint = cs.onPrimary,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.padding(end = 8.dp)) {
+                                        Text(
+                                            text = strings.likedTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cs.onPrimaryContainer,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "${likedTracks.size} ${strings.tracksCountSuffix}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onPrimaryContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-
-                    if (firstPl != null) {
-                        QuickMixPlaylistTile(
-                            playlist = firstPl,
-                            onClick = { onOpenPlaylist(firstPl) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-
-                val secondRow = filteredPlaylists.drop(1).take(2)
-                if (secondRow.isNotEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        secondRow.forEach { pl ->
+                        tileIdx in 1 until playlistEnd -> {
+                            val pl = topMixPlaylists[tileIdx - 1]
                             QuickMixPlaylistTile(
                                 playlist = pl,
                                 onClick = { onOpenPlaylist(pl) },
-                                modifier = Modifier.weight(1f)
+                                modifier = tileMod
                             )
                         }
-                        if (secondRow.size == 1) Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-
-                if (filteredMostPlayed.isNotEmpty() || losslessTracks.isNotEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (filteredMostPlayed.isNotEmpty()) {
+                        tileIdx == playlistEnd && hasTopPlayed -> {
                             SmartMixTile(
                                 title = strings.smartMixTopPlayed,
                                 subtitle = "${filteredMostPlayed.size} ${strings.tracksCountSuffix}",
                                 icon = Icons.Filled.LocalFireDepartment,
-                                gradientStart = MaterialTheme.colorScheme.tertiary,
-                                gradientEnd = MaterialTheme.colorScheme.primary,
+                                gradientStart = cs.tertiary,
+                                gradientEnd = cs.primary,
                                 onClick = { onPlayTrack(filteredMostPlayed.first(), filteredMostPlayed) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("smart_mix_top_played")
+                                modifier = tileMod.testTag("smart_mix_top_played")
                             )
                         }
-                        if (losslessTracks.isNotEmpty()) {
+                        hasLossless -> {
                             SmartMixTile(
                                 title = strings.smartMixLossless,
                                 subtitle = "${losslessTracks.size} ${strings.tracksCountSuffix}",
                                 icon = Icons.Filled.HighQuality,
-                                gradientStart = MaterialTheme.colorScheme.secondary,
-                                gradientEnd = MaterialTheme.colorScheme.tertiary,
+                                gradientStart = cs.secondary,
+                                gradientEnd = cs.tertiary,
                                 onClick = { onOpenSmartMix(SmartMixType.HIRES_LOSSLESS) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("smart_mix_lossless")
+                                modifier = tileMod.testTag("smart_mix_lossless")
                             )
                         }
-                        if (filteredMostPlayed.isEmpty() || losslessTracks.isEmpty()) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+
+                for (r in 0 until rowCount) {
+                    val startIdx = r * mixesPerRow
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        for (c in 0 until mixesPerRow) {
+                            val idx = startIdx + c
+                            if (idx < totalTileCount) {
+                                renderQuickMixTileAt(idx, Modifier.weight(1f))
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -937,28 +996,37 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    item {
+                    item(key = "smart_chip_recent") {
+                        val chipInt = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = false,
                             onClick = { onOpenSmartMix(SmartMixType.RECENTLY_ADDED) },
+                            interactionSource = chipInt,
                             label = { Text(strings.smartMixRecentAdded) },
-                            leadingIcon = { Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            leadingIcon = { Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.expressivePressBounce(chipInt, pressedScale = 1.05f)
                         )
                     }
-                    item {
+                    item(key = "smart_chip_forgotten") {
+                        val chipInt = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = false,
                             onClick = { onOpenSmartMix(SmartMixType.FORGOTTEN_GEMS) },
+                            interactionSource = chipInt,
                             label = { Text(strings.smartMixForgottenGems) },
-                            leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.expressivePressBounce(chipInt, pressedScale = 1.05f)
                         )
                     }
-                    item {
+                    item(key = "smart_chip_night") {
+                        val chipInt = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = false,
                             onClick = { onOpenSmartMix(SmartMixType.NIGHT_CHILL) },
+                            interactionSource = chipInt,
                             label = { Text(strings.smartMixNightChill) },
-                            leadingIcon = { Icon(Icons.Filled.NightsStay, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            leadingIcon = { Icon(Icons.Filled.NightsStay, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            modifier = Modifier.expressivePressBounce(chipInt, pressedScale = 1.05f)
                         )
                     }
                 }
@@ -967,7 +1035,7 @@ fun HomeScreen(
 
         // 7. Most Played Carousel
         if (filteredMostPlayed.isNotEmpty()) {
-            item {
+            item(key = "home_most_played_header", contentType = "section_header") {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = strings.sectionMostPlayed,
@@ -977,7 +1045,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
-            item(contentType = "most_played_carousel") {
+            item(key = "home_most_played_carousel", contentType = "most_played_carousel") {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1052,7 +1120,7 @@ fun HomeScreen(
 
         // 8. Recently Played Carousel
         if (filteredRecent.isNotEmpty()) {
-            item(contentType = "section_header") {
+            item(key = "home_recent_header", contentType = "section_header") {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = strings.sectionRecent,
@@ -1062,7 +1130,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
-            item(contentType = "recent_carousel") {
+            item(key = "home_recent_carousel", contentType = "recent_carousel") {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1116,7 +1184,7 @@ fun HomeScreen(
 
         // 9. Featured Playlists
         if (filteredPlaylists.isNotEmpty()) {
-            item(contentType = "section_header") {
+            item(key = "home_playlists_header", contentType = "section_header") {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = strings.sectionPlaylistsForYou,
@@ -1126,7 +1194,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
-            item(contentType = "playlists_carousel") {
+            item(key = "home_playlists_carousel", contentType = "playlists_carousel") {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -1201,7 +1269,7 @@ fun HomeScreen(
 
         // 10. Remaining All / Filtered Tracks List
         if (remainingTracks.isNotEmpty()) {
-            item(contentType = "section_header") {
+            item(key = "home_remaining_header", contentType = "section_header") {
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1228,25 +1296,60 @@ fun HomeScreen(
                     )
                 }
             }
-            itemsIndexed(
-                items = remainingTracks,
-                key = { _, it -> it.id },
-                contentType = { _, _ -> "track_row" }
-            ) { idx, track ->
-                val isCurrent = playbackState.currentTrack?.id == track.id
-                TrackListRow(
-                    track = track,
-                    isCurrent = isCurrent,
-                    isPlaying = isCurrent && playbackState.isPlaying,
-                    shape = com.example.ui.components.pixelGroupShape(idx, remainingTracks.size),
-                    onPlayClick = { onPlayTrack(track, tracks) },
-                    onLikeClick = { onLikeTrack(track) },
-                    onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) },
-                    onAddToQueueNextClick = { onAddToQueueNext(track) },
-                    modifier = Modifier.animateItem()
-                )
+            if (gridColumns == 1) {
+                itemsIndexed(
+                    items = remainingTracks,
+                    key = { _, it -> it.id },
+                    contentType = { _, _ -> "track_row" }
+                ) { idx, track ->
+                    val isCurrent = playbackState.currentTrack?.id == track.id
+                    TrackListRow(
+                        track = track,
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && playbackState.isPlaying,
+                        shape = com.example.ui.components.pixelGroupShape(idx, remainingTracks.size),
+                        onPlayClick = { onPlayTrack(track, tracks) },
+                        onLikeClick = { onLikeTrack(track) },
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onOpenActions = { onOpenTrackActions(track) },
+                        onAddToQueueNextClick = { onAddToQueueNext(track) }
+                    )
+                }
+            } else {
+                items(
+                    items = chunkedRemaining,
+                    key = { row -> row.joinToString("_") { it.id } },
+                    contentType = { "track_grid_row" }
+                ) { rowTracks ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        rowTracks.forEach { track ->
+                            val isCurrent = playbackState.currentTrack?.id == track.id
+                            TrackListRow(
+                                track = track,
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && playbackState.isPlaying,
+                                shape = gridTrackShape,
+                                outerPadding = PaddingValues(0.dp),
+                                onPlayClick = { onPlayTrack(track, tracks) },
+                                onLikeClick = { onLikeTrack(track) },
+                                onDownloadClick = { onDownloadTrack(track) },
+                                onOpenActions = { onOpenTrackActions(track) },
+                                onAddToQueueNextClick = { onAddToQueueNext(track) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(gridColumns - rowTracks.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
             }
+        }
         }
     }
 }
@@ -1262,7 +1365,7 @@ private fun TopActionCircleButton(
     val isPressed by interactionSource.collectIsPressedAsState()
     val morph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Squircle) }
     val pathBuffer = remember { MorphPathBuffer() }
-    val morphProgress by animateFloatAsState(
+    val morphProgressState = animateFloatAsState(
         targetValue = if (isPressed) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.40f, stiffness = Spring.StiffnessMediumLow),
         label = "topActionMorph"
@@ -1287,7 +1390,7 @@ private fun TopActionCircleButton(
                 .drawBehind {
                     val path = pathBuffer.build(
                         morph = morph,
-                        progress = morphProgress,
+                        progress = morphProgressState.value,
                         width = size.width,
                         height = size.height
                     )
@@ -1317,9 +1420,9 @@ private fun HeroArtworkCollage(
     val cardCorner = if (smoothCorners) 22.dp else 12.dp
     val softRoundedSquare = remember(cardCorner) { RoundedCornerShape(cardCorner) }
     val pillCapsuleShape = remember { RoundedCornerShape(64.dp) }
-    val floatPhase = if (animationsLevel != "minimal") {
+    val floatPhaseState = if (animationsLevel != "minimal") {
         val inf = rememberInfiniteTransition(label = "heroCollageFloat")
-        val p by inf.animateFloat(
+        inf.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -1328,8 +1431,7 @@ private fun HeroArtworkCollage(
             ),
             label = "heroFloatPhase"
         )
-        p
-    } else 0f
+    } else null
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
@@ -1341,12 +1443,13 @@ private fun HeroArtworkCollage(
                 .width(boxWidth)
                 .height(236.dp)
         ) {
-            fun tileFloatMod(seed: Int): Modifier = if (animationsLevel == "minimal") {
+            fun tileFloatMod(seed: Int): Modifier = if (floatPhaseState == null) {
                 Modifier
             } else {
                 Modifier.graphicsLayer {
-                    val shift = sin(floatPhase + seed * 1.15f)
-                    val sway = cos(floatPhase + seed * 0.9f)
+                    val p = floatPhaseState.value
+                    val shift = sin(p + seed * 1.15f)
+                    val sway = cos(p + seed * 0.9f)
                     translationY = shift * 3.8f
                     val breath = 1f + sway * 0.018f
                     scaleX = breath
@@ -1708,6 +1811,9 @@ private fun SmartMixTile(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val cloverShape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) }
+    val tileBrush = remember(gradientStart, gradientEnd) {
+        Brush.linearGradient(listOf(gradientStart, gradientEnd))
+    }
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
@@ -1730,7 +1836,7 @@ private fun SmartMixTile(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(cloverShape)
-                    .background(Brush.linearGradient(listOf(gradientStart, gradientEnd))),
+                    .background(tileBrush),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

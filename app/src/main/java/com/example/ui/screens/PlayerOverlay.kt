@@ -11,6 +11,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -125,21 +126,27 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -151,6 +158,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -158,8 +166,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.DeviceEqProfile
@@ -187,10 +197,13 @@ import com.example.ui.components.WavyProgressSeekBar
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
 import com.example.ui.components.pixelGroupShape
+import androidx.graphics.shapes.Morph
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
+import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.rememberArtworkPalette
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -279,13 +292,11 @@ fun ExpressiveMiniPlayer(
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    val containerColor = lerp(
-        MaterialTheme.colorScheme.surfaceContainerHigh,
-        palette.surfaceTopTint,
-        if (adaptivePaletteEnabled) 0.22f else 0.04f
-    ).copy(alpha = if (hasLiveBackdropBlur) glassOpacity.coerceIn(0.68f, 0.96f) else 0.98f)
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (hasLiveBackdropBlur) glassOpacity.coerceIn(0.68f, 0.96f) else 0.98f
+    )
     val borderColor = if (luminousGlow) {
-        palette.vibrantAccent.copy(alpha = if (playbackState.isPlaying) 0.42f else 0.24f)
+        MaterialTheme.colorScheme.primary.copy(alpha = if (playbackState.isPlaying) 0.34f else 0.20f)
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
     }
@@ -302,21 +313,21 @@ fun ExpressiveMiniPlayer(
             .widthIn(max = 640.dp)
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached && onPillBoundsInWindow != null) {
+                    val pos = coords.positionInWindow()
+                    val sz = coords.size
+                    onPillBoundsInWindow.invoke(
+                        pos.x,
+                        pos.y,
+                        pos.x + sz.width,
+                        pos.y + sz.height
+                    )
+                }
+            }
             .graphicsLayer {
                 translationX = if (isDraggingPill) dragOffsetX else resetOffsetX.value
                 translationY = if (isDraggingPill) dragOffsetY else resetOffsetY.value
-            }
-            .onGloballyPositioned { coords ->
-                if (hasLiveBackdropBlur && coords.isAttached && onPillBoundsInWindow != null) {
-                    val b = coords.boundsInRoot()
-                    hostView.getLocationInWindow(windowLoc)
-                    onPillBoundsInWindow.invoke(
-                        windowLoc[0] + b.left,
-                        windowLoc[1] + b.top,
-                        windowLoc[0] + b.right,
-                        windowLoc[1] + b.bottom
-                    )
-                }
             }
             .pointerInput(track.id, gesturesEnabled) {
                 if (!gesturesEnabled) return@pointerInput
@@ -437,8 +448,9 @@ fun ExpressiveMiniPlayer(
                             modifier = Modifier
                                 .size(44.dp)
                                 .border(
-                                    width = if (playbackState.isPlaying) 1.2.dp else 0.5.dp,
-                                    color = palette.vibrantAccent.copy(alpha = if (playbackState.isPlaying) 0.5f else 0.18f),
+                                    width = if (playbackState.isPlaying) 1.2.dp else 0.6.dp,
+                                    color = if (playbackState.isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
                                     shape = artShape
                                 )
                         )
@@ -446,9 +458,9 @@ fun ExpressiveMiniPlayer(
                             LiveAnimatedWaveBadge(
                                 badgeSize = 15.dp,
                                 isAnimated = true,
-                                waveColor = palette.vibrantAccent,
+                                waveColor = MaterialTheme.colorScheme.primary,
                                 secondaryWaveColor = MaterialTheme.colorScheme.tertiary,
-                                containerColor = MaterialTheme.colorScheme.surface
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
                         }
                     }
@@ -520,20 +532,16 @@ fun ExpressiveMiniPlayer(
                     val miniPlayInteraction = remember { MutableInteractionSource() }
                     val miniPlayCorner by animateDpAsState(
                         targetValue = if (playbackState.isPlaying) 14.dp else 20.dp,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
                         label = "miniPlayCorner"
                     )
-                    val miniPlayContainer = if (adaptivePaletteEnabled) {
-                        palette.vibrantAccent
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                    val miniPlayContent = if (miniPlayContainer.luminance() > 0.48f) Color(0xFF101318) else Color.White
+                    val miniPlayContainer = MaterialTheme.colorScheme.primary
+                    val miniPlayContent = MaterialTheme.colorScheme.onPrimary
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .expressivePressBounce(miniPlayInteraction, pressedScale = 1.08f)
+                            .expressivePressBounce(miniPlayInteraction, pressedScale = 1.09f)
                             .clickable(
                                 interactionSource = miniPlayInteraction,
                                 indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
@@ -573,7 +581,7 @@ fun ExpressiveMiniPlayer(
                 MiniPlayerProgressBar(
                     progressFlow = progressFlow,
                     fallbackDurationMs = playbackState.durationMs,
-                    accentColor = palette.vibrantAccent,
+                    accentColor = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -635,6 +643,7 @@ fun FullScreenPlayerOverlay(
     bluetoothInfo: BluetoothAudioDeviceInfo,
     actions: PlayerOverlayActions,
     audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     progressFlow: StateFlow<PlaybackProgress> = remember {
         MutableStateFlow(PlaybackProgress(playbackState.positionMs, playbackState.durationMs))
     },
@@ -643,9 +652,11 @@ fun FullScreenPlayerOverlay(
     miniTop: Float = 0f,
     miniRight: Float = 0f,
     miniBottom: Float = 0f,
-    isSearchingOnlineLyrics: Boolean = false
+    isSearchingOnlineLyrics: Boolean = false,
+    onExpandProgressChanged: (Float) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
+    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val hostView = LocalView.current
@@ -661,13 +672,13 @@ fun FullScreenPlayerOverlay(
     LaunchedEffect(shouldShow, settings.animationsLevel) {
         if (shouldShow) {
             if (settings.animationsLevel == "minimal") {
-                expandProgress.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
+                expandProgress.animateTo(1f, tween(135, easing = FastOutSlowInEasing))
             } else {
                 expandProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.86f,
-                        stiffness = 340f
+                        dampingRatio = 0.85f,
+                        stiffness = 325f
                     )
                 )
             }
@@ -675,7 +686,7 @@ fun FullScreenPlayerOverlay(
             expandProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(
-                    durationMillis = if (settings.animationsLevel == "minimal") 115 else 240,
+                    durationMillis = if (settings.animationsLevel == "minimal") 120 else 255,
                     easing = collapseEase
                 )
             )
@@ -690,14 +701,26 @@ fun FullScreenPlayerOverlay(
     }
 
     val isSheetVisible by remember(shouldShow) {
-        derivedStateOf { shouldShow || expandProgress.value > 0.005f }
+        derivedStateOf { shouldShow || expandProgress.value > 0.004f }
     }
-    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
     val scrimClickInteraction = remember { MutableInteractionSource() }
     val sheetClickInteraction = remember { MutableInteractionSource() }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val rootW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val rootH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val fallbackL = rootW * 0.04f
+        val fallbackR = rootW * 0.96f
+        val fallbackB = (rootH - with(density) { 104.dp.toPx() }).coerceAtLeast(96f)
+        val fallbackT = (fallbackB - with(density) { 68.dp.toPx() }).coerceAtLeast(0f)
+        val hasMiniBounds = (miniRight - miniLeft) > 48f && (miniBottom - miniTop) > 24f
+        val anchorL = if (hasMiniBounds) miniLeft.coerceIn(0f, rootW - 48f) else fallbackL
+        val anchorT = if (hasMiniBounds) miniTop.coerceIn(0f, rootH - 28f) else fallbackT
+        val anchorR = if (hasMiniBounds) miniRight.coerceIn(anchorL + 48f, rootW) else fallbackR
+        val anchorB = if (hasMiniBounds) miniBottom.coerceIn(anchorT + 28f, rootH) else fallbackB
+        val miniCornerPx = with(density) { 24.dp.toPx() }
+        val sheetCornerPx = with(density) { 28.dp.toPx() }
+
         val track = playbackState.currentTrack ?: retainedTrack
         if (isSheetVisible && track != null) {
             var showLyrics by remember(track.id, initialShowLyrics) { mutableStateOf(initialShowLyrics) }
@@ -712,6 +735,19 @@ fun FullScreenPlayerOverlay(
                     sheetDragY.floatValue = 0f
                     snapBackDragY.snapTo(0f)
                 }
+            }
+            LaunchedEffect(rootH) {
+                snapshotFlow {
+                    val p = expandProgress.value.coerceIn(0f, 1f)
+                    val drag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
+                    val dragFrac = (drag / (rootH * 0.45f)).coerceIn(0f, 1f)
+                    (p * (1f - dragFrac * 0.72f)).coerceIn(0f, 1f)
+                }.collect { m ->
+                    onExpandProgressChanged(m)
+                }
+            }
+            DisposableEffect(Unit) {
+                onDispose { onExpandProgressChanged(0f) }
             }
             DisposableEffect(hostView, settings.keepScreenOnInPlayer, shouldShow) {
                 if (shouldShow && settings.keepScreenOnInPlayer) {
@@ -783,14 +819,48 @@ fun FullScreenPlayerOverlay(
                 }
             }
 
+            val morphContainerShape = remember(
+                anchorL, anchorT, anchorR, anchorB, rootW, rootH, miniCornerPx, sheetCornerPx
+            ) {
+                object : Shape {
+                    override fun createOutline(
+                        size: Size,
+                        layoutDirection: LayoutDirection,
+                        density: Density
+                    ): Outline {
+                        val p = expandProgress.value.coerceIn(0f, 1f)
+                        val drag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
+                        val dragFrac = (drag / (rootH * 0.45f)).coerceIn(0f, 1f)
+                        val m = (p * (1f - dragFrac * 0.72f)).coerceIn(0f, 1f)
+                        val dragShift = drag * 0.24f * m
+                        val curL = anchorL + (0f - anchorL) * m
+                        val curT = (anchorT + (0f - anchorT) * m + dragShift).coerceIn(0f, rootH - 28f)
+                        val curR = (anchorR + (size.width - anchorR) * m).coerceAtLeast(curL + 48f)
+                        val curB = (anchorB + (size.height - anchorB) * m + dragShift).coerceIn(curT + 28f, size.height)
+                        val endCorner = sheetCornerPx * (1f - ((m - 0.90f) / 0.10f).coerceIn(0f, 1f))
+                        val corner = miniCornerPx + (endCorner - miniCornerPx) * m
+                        return Outline.Rounded(
+                            RoundRect(
+                                left = curL,
+                                top = curT,
+                                right = curR,
+                                bottom = curB,
+                                cornerRadius = CornerRadius(corner, corner)
+                            )
+                        )
+                    }
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
                         val p = expandProgress.value.coerceIn(0f, 1f)
                         val currentDrag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
-                        val dragFrac = (currentDrag / (size.height * 0.55f)).coerceIn(0f, 1f)
-                        val scrimAlpha = (0.58f * p * (1f - dragFrac)).coerceIn(0f, 0.58f)
+                        val dragFrac = (currentDrag / (size.height * 0.45f)).coerceIn(0f, 1f)
+                        val m = (p * (1f - dragFrac * 0.72f)).coerceIn(0f, 1f)
+                        val scrimAlpha = (0.52f * m).coerceIn(0f, 0.52f)
                         if (scrimAlpha > 0.002f) {
                             drawRect(Color.Black.copy(alpha = scrimAlpha))
                         }
@@ -806,30 +876,17 @@ fun FullScreenPlayerOverlay(
                     )
             ) {
                 Surface(
-                    shape = sheetShape,
+                    shape = RectangleShape,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             val p = expandProgress.value.coerceIn(0f, 1f)
-                            val currentDrag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
-                            val dragFrac = (currentDrag / (rootH * 0.55f)).coerceIn(0f, 1f)
-                            val baseScale = 0.94f + 0.06f * p
-                            val s = (baseScale * (1f - dragFrac * 0.06f)).coerceIn(0.84f, 1f)
-                            scaleX = s
-                            scaleY = s
-                            val closedStartY = if (miniBottom > miniTop) {
-                                ((miniTop + miniBottom) * 0.5f - rootH * 0.5f).coerceIn(110f, rootH * 0.42f)
-                            } else {
-                                rootH * 0.28f
-                            }
-                            translationY = if (shouldShow) {
-                                closedStartY * (1f - p) + currentDrag
-                            } else {
-                                val releaseStart = currentDrag.coerceAtLeast(0f)
-                                val collapseTarget = closedStartY.coerceAtLeast(releaseStart)
-                                releaseStart + (collapseTarget - releaseStart) * (1f - p)
-                            }
-                            alpha = (p * 1.35f).coerceIn(0f, 1f)
+                            val drag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
+                            val dragFrac = (drag / (rootH * 0.45f)).coerceIn(0f, 1f)
+                            val m = (p * (1f - dragFrac * 0.72f)).coerceIn(0f, 1f)
+                            shape = morphContainerShape
+                            clip = true
+                            alpha = (m / 0.22f).coerceIn(0f, 1f)
                         }
                         .clickable(
                             interactionSource = sheetClickInteraction,
@@ -877,7 +934,28 @@ fun FullScreenPlayerOverlay(
                     color = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground
                 ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = expandProgress.value.coerceIn(0f, 1f)
+                            val drag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
+                            val dragFrac = (drag / (rootH * 0.45f)).coerceIn(0f, 1f)
+                            val m = (p * (1f - dragFrac * 0.72f)).coerceIn(0f, 1f)
+                            val dragShift = drag * 0.24f * m
+                            val curL = anchorL + (0f - anchorL) * m
+                            val curT = (anchorT + (0f - anchorT) * m + dragShift).coerceIn(0f, rootH - 28f)
+                            val curR = (anchorR + (rootW - anchorR) * m).coerceAtLeast(curL + 48f)
+                            val curB = (anchorB + (rootH - anchorB) * m + dragShift).coerceIn(curT + 28f, rootH)
+                            val curCx = (curL + curR) * 0.5f
+                            val curCy = (curT + curB) * 0.5f
+                            val contentScale = 0.86f + 0.14f * m
+                            scaleX = contentScale
+                            scaleY = contentScale
+                            translationX = (curCx - rootW * 0.5f) * (1f - m) * 0.32f
+                            translationY = (curCy - rootH * 0.5f) * (1f - m) * 0.32f
+                        }
+                ) {
                     BlurredArtworkBackdrop(
                         artworkResName = track.artworkResName,
                         artworkUrl = track.artworkUrl,
@@ -942,6 +1020,7 @@ fun FullScreenPlayerOverlay(
                                 visualizerEnabled = settings.playerVisualizerEnabled,
                                 visualizerStyle = settings.playerVisualizerStyle,
                                 audioMeter = audioMeter,
+                                audioMeterFlow = audioMeterFlow,
                                 isSearchingOnline = isSearchingOnlineLyrics,
                                 onFindOnlineLyrics = { manual ->
                                     actions.onFindLyricsOnline(track, manual)
@@ -1279,7 +1358,7 @@ fun FullScreenPlayerOverlay(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
 
                                 PlayerSeekAndTimingSection(
                                     progressFlow = progressFlow,
@@ -1295,13 +1374,14 @@ fun FullScreenPlayerOverlay(
                                     visualizerEnabled = settings.playerVisualizerEnabled,
                                     visualizerStyle = settings.playerVisualizerStyle,
                                     audioMeter = audioMeter,
+                                    audioMeterFlow = audioMeterFlow,
                                     stickMorphSignal = seekStickSignal,
                                     onSeekTo = actions.onSeekTo,
                                     onToggleAbLoop = actions.onToggleAbLoop,
                                     onClearAbLoop = actions.onClearAbLoop
                                 )
 
-                                Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(modifier = Modifier.height(18.dp))
 
                                 val transportHeight = if (playbackState.drivingModeEnabled) 78.dp else 64.dp
                                 val secondaryPillContainer = if (settings.adaptivePaletteEnabled) {
@@ -1545,6 +1625,7 @@ fun SplitScreenPlayerPane(
     onHideSplitPane: () -> Unit,
     modifier: Modifier = Modifier,
     audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     progressFlow: StateFlow<PlaybackProgress> = remember {
         MutableStateFlow(PlaybackProgress(playbackState.positionMs, playbackState.durationMs))
     }
@@ -1838,6 +1919,7 @@ fun SplitScreenPlayerPane(
                     visualizerEnabled = settings.playerVisualizerEnabled,
                     visualizerStyle = settings.playerVisualizerStyle,
                     audioMeter = audioMeter,
+                    audioMeterFlow = audioMeterFlow,
                     stickMorphSignal = splitSeekStickSignal,
                     onSeekTo = actions.onSeekTo
                 )
@@ -1977,11 +2059,22 @@ private fun PlayerTopCircleButton(
     checked: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val morph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Squircle) }
+    val pathBuffer = remember { MorphPathBuffer() }
+    val morphProgress by animateFloatAsState(
+        targetValue = if (isPressed || checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow),
+        label = "playerTopMorph"
+    )
+    val bgColor = if (checked) MaterialTheme.colorScheme.primaryContainer
+    else MaterialTheme.colorScheme.surfaceContainerHigh
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.09f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
@@ -1992,11 +2085,15 @@ private fun PlayerTopCircleButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(44.dp)
-                .clip(CircleShape)
-                .background(
-                    if (checked) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                )
+                .drawBehind {
+                    val path = pathBuffer.build(
+                        morph = morph,
+                        progress = morphProgress,
+                        width = size.width,
+                        height = size.height
+                    )
+                    drawPath(path = path, color = bgColor)
+                }
         ) {
             Icon(
                 imageVector = icon,
@@ -2023,8 +2120,8 @@ private fun PixelTransportPill(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val animatedCorner by animateDpAsState(
-        targetValue = if (isPressed) 20.dp else cornerDp.dp,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed) 16.dp else cornerDp.dp,
+        animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow),
         label = "transportCorner"
     )
     Surface(
@@ -2035,7 +2132,7 @@ private fun PixelTransportPill(
         contentColor = contentColor,
         modifier = modifier
             .height(height)
-            .expressivePressBounce(interactionSource, pressedScale = 1.05f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
             .minimumInteractiveComponentSize()
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -2058,28 +2155,56 @@ private fun DockToggleButton(
     activeTint: Color = MaterialTheme.colorScheme.primary
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     val tint by animateColorAsState(
         targetValue = if (checked) activeTint else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = tween(200),
         label = "dockTint"
     )
+    val badgeMorph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
+    val pathBuffer = remember { MorphPathBuffer() }
+    val activeMorph by animateFloatAsState(
+        targetValue = if (isPressed || checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+        label = "dockBadgeMorph"
+    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxHeight()
-            .expressivePressBounce(interactionSource, pressedScale = 1.06f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.08f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(bounded = false),
                 onClick = onClick
             )
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(22.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .drawBehind {
+                    if (activeMorph > 0.02f) {
+                        val path = pathBuffer.build(
+                            morph = badgeMorph,
+                            progress = activeMorph,
+                            width = size.width,
+                            height = size.height
+                        )
+                        drawPath(
+                            path = path,
+                            color = activeTint.copy(alpha = if (checked) 0.14f else 0.08f * activeMorph)
+                        )
+                    }
+                }
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }
 
@@ -2158,6 +2283,34 @@ fun EqualizerBottomSheet(
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
+    var isClosing by remember { mutableStateOf(false) }
+    val sheetReveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(24L)
+        sheetReveal.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 290f)
+        )
+    }
+    fun dismissAnimated() {
+        if (isClosing) return
+        isClosing = true
+        coroutineScope.launch {
+            runCatching { sheetState.hide() }
+            onDismiss()
+        }
+    }
+    fun Modifier.eqStagger(step: Int): Modifier = this.graphicsLayer {
+        val start = (step * 0.07f).coerceAtMost(0.35f)
+        val frac = ((sheetReveal.value - start) / (1f - start)).coerceIn(0f, 1f)
+        alpha = frac
+        translationY = (1f - frac) * 26.dp.toPx()
+        val sc = 0.94f + 0.06f * frac
+        scaleX = sc
+        scaleY = sc
+    }
+
     val dbUnit = if (strings.isEnglish) "dB" else "дБ"
     val eqAccent = MaterialTheme.colorScheme.primary
     val eqOnAccent = MaterialTheme.colorScheme.onPrimary
@@ -2171,6 +2324,9 @@ fun EqualizerBottomSheet(
         dragHandle = null,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
+        BackHandler(enabled = !isClosing) {
+            dismissAnimated()
+        }
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
@@ -2182,12 +2338,14 @@ fun EqualizerBottomSheet(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .eqStagger(0)
             ) {
                 com.example.ui.components.ExpressiveShapeIconButton(
                     icon = Icons.Filled.KeyboardArrowDown,
                     contentDescription = strings.closeBtn,
-                    onClick = onDismiss,
+                    onClick = { dismissAnimated() },
                     restPolygon = ExpressivePolygons.SoftCircle,
                     activePolygon = ExpressivePolygons.Squircle,
                     size = 48.dp,
@@ -2245,7 +2403,9 @@ fun EqualizerBottomSheet(
             // Preset Capsule Strip
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .eqStagger(1)
             ) {
                 items(EqPreset.entries) { preset ->
                     val isSelected = eqState.selectedPreset == preset && eqState.isEnabled
@@ -2377,7 +2537,9 @@ fun EqualizerBottomSheet(
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .eqStagger(2)
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2454,7 +2616,9 @@ fun EqualizerBottomSheet(
             // Pixel Player 3 Side-by-Side Rotary Arc Dial Cards (Bass Boost / Virtualizer / Loudness)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .eqStagger(3)
             ) {
                 val bassDbLift = (eqState.bassBoostStrength / 1000f) * 7.8f
                 val bassActive = eqState.isEnabled && eqState.bassBoostEnabled
@@ -2508,7 +2672,10 @@ fun EqualizerBottomSheet(
             }
 
             // Grouped Tone & Balance Section
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.eqStagger(4)
+            ) {
                 Surface(
                     shape = cardGroupTopShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2736,19 +2903,34 @@ private fun PixelVerticalEqBandSlider(
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val span = (maxMb - minMb).coerceAtLeast(1)
-    val fraction = ((levelMb - minMb).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    val targetFraction = ((levelMb - minMb).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    var isDragging by remember { mutableStateOf(false) }
+    val fraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
+        label = "eqBandFrac_$freqLabel"
+    )
     val thumbShape = remember { PolygonShape(ExpressivePolygons.Cookie12) }
-    val activeColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val activeColor by animateColorAsState(
+        targetValue = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        animationSpec = tween(220),
+        label = "eqBandActiveColor_$freqLabel"
+    )
     val activeTrackBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val onThumbColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.surface
     var trackHeightPx by remember { mutableIntStateOf(1) }
     val thumbSizeDp = 26.dp
     val thumbHalfPx = with(density) { (thumbSizeDp / 2).toPx() }
     var lastHapticZero by remember(levelMb == 0) { mutableStateOf(levelMb == 0) }
-    val gearRotation by androidx.compose.animation.core.animateFloatAsState(
+    val gearRotation by animateFloatAsState(
         targetValue = fraction * 165f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
         label = "eqGearRot_$freqLabel"
+    )
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.18f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "eqThumbScale_$freqLabel"
     )
 
     fun mapYToMb(yPx: Float): Int {
@@ -2785,11 +2967,16 @@ private fun PixelVerticalEqBandSlider(
                 .onSizeChanged { trackHeightPx = it.height }
                 .pointerInput(minMb, maxMb) {
                     detectTapGestures { offset ->
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onValueChange(mapYToMb(offset.y))
                     }
                 }
                 .pointerInput(minMb, maxMb) {
-                    detectVerticalDragGestures { change, _ ->
+                    detectVerticalDragGestures(
+                        onDragStart = { isDragging = true },
+                        onDragEnd = { isDragging = false },
+                        onDragCancel = { isDragging = false }
+                    ) { change, _ ->
                         change.consume()
                         onValueChange(mapYToMb(change.position.y))
                     }
@@ -2842,7 +3029,11 @@ private fun PixelVerticalEqBandSlider(
                 modifier = Modifier
                     .offset { IntOffset(0, thumbOffsetY) }
                     .size(thumbSizeDp)
-                    .graphicsLayer { rotationZ = gearRotation }
+                    .graphicsLayer {
+                        rotationZ = gearRotation
+                        scaleX = thumbScale
+                        scaleY = thumbScale
+                    }
                     .clip(thumbShape)
                     .background(activeColor)
                     .border(1.5.dp, MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), thumbShape)
@@ -2877,7 +3068,25 @@ private fun PixelEqCurveGraph(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val activeColor = if (enabled) accentColor else MaterialTheme.colorScheme.outline
+    val activeColor by animateColorAsState(
+        targetValue = if (enabled) accentColor else MaterialTheme.colorScheme.outline,
+        animationSpec = tween(220),
+        label = "eqCurveAccent"
+    )
+    val animatedBass by animateFloatAsState(
+        targetValue = bassBoostStrength.toFloat(),
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = Spring.StiffnessMediumLow),
+        label = "eqCurveBassBoost"
+    )
+    val animatedBands = List(bandLevelsMb.size) { idx ->
+        key(idx) {
+            animateFloatAsState(
+                targetValue = bandLevelsMb[idx].toFloat(),
+                animationSpec = spring(dampingRatio = 0.60f, stiffness = Spring.StiffnessMediumLow),
+                label = "eqCurveBand_$idx"
+            ).value
+        }
+    }
     val bgSurface = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
     val zeroLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
     val curvePath = remember { androidx.compose.ui.graphics.Path() }
@@ -2917,15 +3126,15 @@ private fun PixelEqCurveGraph(
                 strokeWidth = 0.8.dp.toPx()
             )
 
-            if (bandLevelsMb.isEmpty()) return@Canvas
+            if (animatedBands.isEmpty()) return@Canvas
 
-            val bassLiftMb = (bassBoostStrength / 1000f) * 650f
-            val points = bandLevelsMb.mapIndexed { idx, mb ->
-                val effectiveMb = if (idx == 0) mb + bassLiftMb else if (idx == 1) mb + bassLiftMb * 0.4f else mb.toFloat()
+            val bassLiftMb = (animatedBass / 1000f) * 650f
+            val points = animatedBands.mapIndexed { idx, mb ->
+                val effectiveMb = if (idx == 0) mb + bassLiftMb else if (idx == 1) mb + bassLiftMb * 0.4f else mb
                 val clampedMb = effectiveMb.coerceIn(minMb.toFloat(), maxMb.toFloat())
                 val norm = ((clampedMb - minMb) / span).coerceIn(0f, 1f)
-                val x = if (bandLevelsMb.size == 1) size.width / 2f
-                else padX + (idx.toFloat() / (bandLevelsMb.size - 1)) * usableW
+                val x = if (animatedBands.size == 1) size.width / 2f
+                else padX + (idx.toFloat() / (animatedBands.size - 1)) * usableW
                 val y = padY + usableH * (1f - norm)
                 Offset(x, y)
             }
@@ -2993,7 +3202,40 @@ private fun PixelRotaryDialCard(
     onToggleEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeAccent = if (enabled) accentColor else MaterialTheme.colorScheme.outline
+    val activeAccent by animateColorAsState(
+        targetValue = if (enabled) accentColor else MaterialTheme.colorScheme.outline,
+        animationSpec = tween(220),
+        label = "dialAccent_$title"
+    )
+    var isDragging by remember { mutableStateOf(false) }
+    val displayFraction by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow),
+        label = "dialFraction_$title"
+    )
+    val glowStrength by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "dialGlow_$title"
+    )
+    val cardPop = remember { Animatable(1f) }
+    var lastEnabled by remember { mutableStateOf(enabled) }
+    LaunchedEffect(enabled) {
+        if (enabled != lastEnabled) {
+            lastEnabled = enabled
+            cardPop.snapTo(if (enabled) 0.92f else 0.96f)
+            cardPop.animateTo(
+                targetValue = if (enabled) 1.055f else 1f,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium)
+            )
+            if (cardPop.value != 1f) {
+                cardPop.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+        }
+    }
     val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
     var dialSizePx by remember { mutableIntStateOf(1) }
 
@@ -3019,7 +3261,10 @@ private fun PixelRotaryDialCard(
             color = if (enabled) activeAccent.copy(alpha = 0.38f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
         ),
-        modifier = modifier
+        modifier = modifier.graphicsLayer {
+            scaleX = cardPop.value
+            scaleY = cardPop.value
+        }
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -3048,7 +3293,11 @@ private fun PixelRotaryDialCard(
                         }
                     }
                     .pointerInput(Unit) {
-                        detectDragGestures { change, _ ->
+                        detectDragGestures(
+                            onDragStart = { isDragging = true },
+                            onDragEnd = { isDragging = false },
+                            onDragCancel = { isDragging = false }
+                        ) { change, _ ->
                             change.consume()
                             onFractionChange(mapAngleToFraction(change.position))
                         }
@@ -3068,11 +3317,11 @@ private fun PixelRotaryDialCard(
                     for (t in 0..tickCount) {
                         val tickFrac = t.toFloat() / tickCount.toFloat()
                         val tickRad = (135f + 270f * tickFrac) * (PI / 180.0)
-                        val isActiveTick = tickFrac <= fraction + 0.02f && enabled
+                        val isActiveTick = tickFrac <= displayFraction + 0.02f && glowStrength > 0.1f
                         drawCircle(
-                            color = if (isActiveTick) activeAccent.copy(alpha = 0.7f)
+                            color = if (isActiveTick) activeAccent.copy(alpha = 0.7f * glowStrength)
                             else trackBg.copy(alpha = 0.9f),
-                            radius = 1.2.dp.toPx(),
+                            radius = (1.2f + 0.4f * glowStrength).dp.toPx(),
                             center = Offset(
                                 x = center.x + (outerR * cos(tickRad)).toFloat(),
                                 y = center.y + (outerR * sin(tickRad)).toFloat()
@@ -3090,11 +3339,11 @@ private fun PixelRotaryDialCard(
                         style = Stroke(width = strokePx, cap = StrokeCap.Round)
                     )
 
-                    val sweep = (270f * fraction.coerceIn(0f, 1f)).coerceAtLeast(0f)
+                    val sweep = (270f * displayFraction.coerceIn(0f, 1f)).coerceAtLeast(0f)
                     if (sweep > 0.5f) {
-                        if (enabled) {
+                        if (glowStrength > 0.02f) {
                             drawArc(
-                                color = activeAccent.copy(alpha = 0.24f),
+                                color = activeAccent.copy(alpha = 0.24f * glowStrength),
                                 startAngle = 135f,
                                 sweepAngle = sweep,
                                 useCenter = false,
@@ -3121,7 +3370,7 @@ private fun PixelRotaryDialCard(
                     )
                     drawCircle(
                         color = activeAccent,
-                        radius = 5.dp.toPx(),
+                        radius = (if (isDragging) 6.4f else 4.8f + 0.7f * glowStrength).dp.toPx(),
                         center = dotCenter
                     )
                 }
@@ -3617,6 +3866,7 @@ private fun PlayerSeekAndTimingSection(
     visualizerEnabled: Boolean = false,
     visualizerStyle: String = "wave",
     audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     stickMorphSignal: Int = 0,
     onSeekTo: (Long) -> Unit,
     onToggleAbLoop: () -> Unit,
@@ -3624,10 +3874,17 @@ private fun PlayerSeekAndTimingSection(
 ) {
     val strings = rememberAppStrings()
     val prog by progressFlow.collectAsStateWithLifecycle()
+    val liveMeter = if (visualizerEnabled && audioMeterFlow != null) {
+        audioMeterFlow.collectAsStateWithLifecycle().value
+    } else {
+        audioMeter
+    }
     val durationMs = (prog.durationMs.takeIf { it > 0L } ?: fallbackDurationMs).coerceAtLeast(1L)
     val liveFraction = (prog.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val abStartFraction = abLoopStartMs?.let { (it.toFloat() / durationMs).coerceIn(0f, 1f) }
     val abEndFraction = abLoopEndMs?.let { (it.toFloat() / durationMs).coerceIn(0f, 1f) }
+
+    Spacer(modifier = Modifier.height(4.dp))
 
     WavyProgressSeekBar(
         progress = liveFraction,
@@ -3638,7 +3895,7 @@ private fun PlayerSeekAndTimingSection(
         abLoopEndFraction = abEndFraction,
         visualizerEnabled = visualizerEnabled,
         visualizerStyle = visualizerStyle,
-        audioMeter = audioMeter,
+        audioMeter = liveMeter,
         activeColor = accentColor,
         secondaryColor = secondaryColor,
         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
@@ -3646,6 +3903,8 @@ private fun PlayerSeekAndTimingSection(
         onSeekFraction = { frac -> onSeekTo((frac * durationMs).toLong()) },
         modifier = Modifier.testTag("player_seek_slider")
     )
+
+    Spacer(modifier = Modifier.height(8.dp))
 
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -3754,14 +4013,22 @@ private fun SplitPlayerSeekSection(
     visualizerEnabled: Boolean = false,
     visualizerStyle: String = "wave",
     audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     stickMorphSignal: Int = 0,
     onSeekTo: (Long) -> Unit
 ) {
     val prog by progressFlow.collectAsStateWithLifecycle()
+    val liveMeter = if (visualizerEnabled && audioMeterFlow != null) {
+        audioMeterFlow.collectAsStateWithLifecycle().value
+    } else {
+        audioMeter
+    }
     val durationMs = (prog.durationMs.takeIf { it > 0L } ?: fallbackDurationMs).coerceAtLeast(1L)
     val liveFraction = (prog.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val abStartFraction = abLoopStartMs?.let { (it.toFloat() / durationMs).coerceIn(0f, 1f) }
     val abEndFraction = abLoopEndMs?.let { (it.toFloat() / durationMs).coerceIn(0f, 1f) }
+
+    Spacer(modifier = Modifier.height(4.dp))
 
     WavyProgressSeekBar(
         progress = liveFraction,
@@ -3772,13 +4039,15 @@ private fun SplitPlayerSeekSection(
         abLoopEndFraction = abEndFraction,
         visualizerEnabled = visualizerEnabled,
         visualizerStyle = visualizerStyle,
-        audioMeter = audioMeter,
+        audioMeter = liveMeter,
         activeColor = accentColor,
         secondaryColor = secondaryColor,
         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
         stickMorphSignal = stickMorphSignal,
         onSeekFraction = { frac -> onSeekTo((frac * durationMs).toLong()) }
     )
+
+    Spacer(modifier = Modifier.height(6.dp))
 
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,

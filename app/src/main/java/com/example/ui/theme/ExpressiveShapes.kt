@@ -248,6 +248,82 @@ object ExpressivePolygons {
             innerRounding = CornerRounding(0.26f)
         )
     }
+
+    val WaveGear8: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 8,
+            radius = 1f,
+            innerRadius = 0.74f,
+            rounding = CornerRounding(0.18f),
+            innerRounding = CornerRounding(0.32f)
+        )
+    }
+
+    val Bloom12: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 12,
+            radius = 1f,
+            innerRadius = 0.69f,
+            rounding = CornerRounding(0.42f),
+            innerRounding = CornerRounding(0.28f)
+        )
+    }
+
+    val ShieldOval: RoundedPolygon by lazy {
+        RoundedPolygon(
+            numVertices = 5,
+            radius = 1f,
+            rounding = CornerRounding(0.38f)
+        )
+    }
+
+    val CapsuleCross: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 4,
+            radius = 1f,
+            innerRadius = 0.54f,
+            rounding = CornerRounding(0.48f),
+            innerRounding = CornerRounding(0.34f)
+        )
+    }
+
+    val TeardropStar: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 6,
+            radius = 1f,
+            innerRadius = 0.56f,
+            rounding = CornerRounding(0.46f),
+            innerRounding = CornerRounding(0.22f)
+        )
+    }
+
+    val HexBurst: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 6,
+            radius = 1f,
+            innerRadius = 0.80f,
+            rounding = CornerRounding(0.20f),
+            innerRounding = CornerRounding(0.26f)
+        )
+    }
+
+    val Squiggle14: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 14,
+            radius = 1f,
+            innerRadius = 0.78f,
+            rounding = CornerRounding(0.36f),
+            innerRounding = CornerRounding(0.36f)
+        )
+    }
+
+    val Bubble6: RoundedPolygon by lazy {
+        RoundedPolygon(
+            numVertices = 6,
+            radius = 1f,
+            rounding = CornerRounding(0.46f)
+        )
+    }
 }
 
 private class CachedShapeOutline(
@@ -338,6 +414,15 @@ class MorphPathBuffer {
     private val androidPath = AndroidPath()
     private val matrix = Matrix()
     val composePath = Path()
+    private val unscaledComposePath = Path()
+
+    private var cachedMorph: Morph? = null
+    private var cachedQuantizedProgress: Int = -1
+    private var cachedWidth: Float = -1f
+    private var cachedHeight: Float = -1f
+    private var cachedRotBucket: Int = Int.MIN_VALUE
+    private var cachedTopLeftX: Float = Float.NaN
+    private var cachedTopLeftY: Float = Float.NaN
 
     fun build(
         morph: Morph,
@@ -349,14 +434,38 @@ class MorphPathBuffer {
     ): Path {
         if (width <= 0f || height <= 0f) {
             composePath.rewind()
+            cachedWidth = width
+            cachedHeight = height
             return composePath
         }
-        androidPath.rewind()
-        morph.toPath(progress = progress.coerceIn(0f, 1f), path = androidPath)
+        val clamped = progress.coerceIn(0f, 1f)
+        val qProg = (clamped * 180f).toInt()
+        val rotBucket = ((rotationDegrees % 360f) * 4f).toInt()
+
+        if (cachedMorph === morph &&
+            cachedQuantizedProgress == qProg &&
+            cachedWidth == width &&
+            cachedHeight == height &&
+            cachedRotBucket == rotBucket &&
+            cachedTopLeftX == topLeft.x &&
+            cachedTopLeftY == topLeft.y
+        ) {
+            return composePath
+        }
+
+        if (cachedMorph !== morph || cachedQuantizedProgress != qProg) {
+            androidPath.rewind()
+            morph.toPath(progress = clamped, path = androidPath)
+            unscaledComposePath.rewind()
+            unscaledComposePath.asAndroidPath().set(androidPath)
+            cachedMorph = morph
+            cachedQuantizedProgress = qProg
+        }
+
         composePath.rewind()
-        composePath.asAndroidPath().set(androidPath)
+        composePath.addPath(unscaledComposePath)
         matrix.reset()
-        if (topLeft != androidx.compose.ui.geometry.Offset.Zero) {
+        if (topLeft.x != 0f || topLeft.y != 0f) {
             matrix.translate(topLeft.x, topLeft.y)
         }
         matrix.scale(width / 2f, height / 2f)
@@ -365,6 +474,13 @@ class MorphPathBuffer {
             matrix.rotateZ(rotationDegrees)
         }
         composePath.transform(matrix)
+
+        cachedWidth = width
+        cachedHeight = height
+        cachedRotBucket = rotBucket
+        cachedTopLeftX = topLeft.x
+        cachedTopLeftY = topLeft.y
         return composePath
     }
 }
+

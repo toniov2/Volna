@@ -144,9 +144,18 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     private val _hasLoadedSettings = MutableStateFlow(false)
     val hasLoadedSettings: StateFlow<Boolean> = _hasLoadedSettings.asStateFlow()
 
+    private val _onboardingJustCompleted = MutableStateFlow(false)
+    val onboardingJustCompleted: StateFlow<Boolean> = _onboardingJustCompleted.asStateFlow()
+
+    val loadedSettingsState: StateFlow<VolnaSettingsState?> = repository.settingsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        null
+    )
+
     val settingsState: StateFlow<VolnaSettingsState> = repository.settingsFlow.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         VolnaSettingsState()
     )
 
@@ -573,6 +582,14 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun submitSearchQuery(query: String) {
+        _searchQuery.value = query
+        val trimmed = query.trim()
+        if (trimmed.length >= 2 && trimmed !in _recentSearches.value) {
+            _recentSearches.value = (listOf(trimmed) + _recentSearches.value).take(6)
+        }
     }
 
     fun setSearchFilter(filter: LibraryFilter) {
@@ -1607,9 +1624,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun startSpotifyLogin() {
+    fun startSpotifyLogin(forceDialog: Boolean = false) {
         viewModelScope.launch(safeHandler) {
-            repository.startSpotifyLogin()
+            repository.startSpotifyLogin(forceDialog = forceDialog)
                 .onSuccess { uri ->
                     SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
                 }
@@ -1693,6 +1710,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setHasCompletedOnboarding(completed: Boolean) {
+        _onboardingJustCompleted.value = completed
         viewModelScope.launch(safeHandler) {
             repository.prefs.setHasCompletedOnboarding(completed)
         }
@@ -1733,13 +1751,13 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveClientIdAndConnectSpotify(clientId: String) {
+    fun saveClientIdAndConnectSpotify(clientId: String, forceDialog: Boolean = false) {
         viewModelScope.launch(safeHandler) {
             val cleaned = clientId.trim()
             if (cleaned.isNotBlank()) {
                 repository.prefs.setCustomSpotifyClientId(cleaned)
             }
-            repository.startSpotifyLogin()
+            repository.startSpotifyLogin(forceDialog = forceDialog)
                 .onSuccess { uri ->
                     SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
                 }
@@ -1817,7 +1835,20 @@ internal fun matchesTrackQuery(track: Track, rawQuery: String): Boolean {
             append(normalizeSearchToken(track.lyrics))
         }
     }
-    return tokens.all { token -> haystack.contains(token) }
+    return tokens.all { token ->
+        expandSearchAliases(token).any { variant -> haystack.contains(variant) }
+    }
+}
+
+private fun expandSearchAliases(token: String): List<String> = when (token) {
+    "акустика", "акустический", "acoustic" -> listOf("акустик", "acoustic", "чиллаут")
+    "чиллаут", "чилл", "chillout", "chill" -> listOf("чилл", "chill", "lo-fi")
+    "лоу-фай", "лоуфай", "lofi", "lo-fi" -> listOf("lo-fi", "lofi", "лоу-фай", "чилл")
+    "синт", "синтвейв", "ретровейв", "synth", "synthwave" -> listOf("синт", "synth", "ретровейв")
+    "эмбиент", "ambient" -> listOf("эмби", "ambient")
+    "электроника", "electronic", "electro" -> listOf("электр", "electronic", "синт")
+    "lossless", "hi-res", "hires", "flac" -> listOf("flac", "wav", "alac", "opus", "352")
+    else -> listOf(token)
 }
 
 private fun normalizeSearchToken(text: String): String =

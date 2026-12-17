@@ -110,6 +110,7 @@ fun SyncedLyricsView(
     visualizerEnabled: Boolean = false,
     visualizerStyle: String = "wave",
     audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     isSearchingOnline: Boolean = false,
     onFindOnlineLyrics: (manual: Boolean) -> Unit = {}
 ) {
@@ -623,6 +624,7 @@ fun SyncedLyricsView(
                         visualizerEnabled = visualizerEnabled,
                         visualizerStyle = visualizerStyle,
                         audioMeter = audioMeter,
+                        audioMeterFlow = audioMeterFlow,
                         stickMorphSignal = lyricsSeekStickSignal,
                         onSeekTo = onSeekTo
                     )
@@ -743,10 +745,16 @@ private fun LyricsSeekSection(
     visualizerEnabled: Boolean = false,
     visualizerStyle: String = "wave",
     audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     stickMorphSignal: Int = 0,
     onSeekTo: (Long) -> Unit
 ) {
     val prog by progressFlow.collectAsStateWithLifecycle()
+    val liveMeter = if (visualizerEnabled && audioMeterFlow != null) {
+        audioMeterFlow.collectAsStateWithLifecycle().value
+    } else {
+        audioMeter
+    }
     val durationMs = prog.durationMs.takeIf { it > 0L } ?: fallbackDurationMs.coerceAtLeast(1L)
     val progress = (prog.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
 
@@ -757,7 +765,7 @@ private fun LyricsSeekSection(
         totalDurationMs = durationMs,
         visualizerEnabled = visualizerEnabled,
         visualizerStyle = visualizerStyle,
-        audioMeter = audioMeter,
+        audioMeter = liveMeter,
         activeColor = accentColor,
         secondaryColor = MaterialTheme.colorScheme.tertiary,
         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),

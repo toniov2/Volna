@@ -10,10 +10,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -22,6 +25,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -157,6 +161,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -186,11 +191,13 @@ import com.example.ui.components.LocalHapticsEnabled
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.VolnaConfirmDialog
 import com.example.ui.components.WavyProgressSeekBar
+import com.example.ui.components.expressivePressBounce
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 @Immutable
 data class MusicSettingsActions(
@@ -461,6 +468,24 @@ fun SettingsScreen(
     var selectedCategoryId by rememberSaveable { mutableStateOf(SettingsCategory.MUSIC.id) }
     var compactOpenedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val settingsReveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(28L)
+        settingsReveal.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 270f)
+        )
+    }
+    fun Modifier.settingsStagger(step: Int): Modifier = this.graphicsLayer {
+        val start = (step * 0.05f).coerceAtMost(0.45f)
+        val p = ((settingsReveal.value - start) / (1f - start)).coerceIn(0f, 1f)
+        alpha = p
+        translationY = (1f - p) * 24.dp.toPx()
+        val sc = 0.95f + 0.05f * p
+        scaleX = sc
+        scaleY = sc
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -486,6 +511,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .settingsStagger(0)
             ) {
                 ExpressiveShapeIconButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -503,14 +529,23 @@ fun SettingsScreen(
                     modifier = Modifier.testTag("settings_back_button")
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = activeCompactMeta?.title ?: strings.settingsTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                AnimatedContent(
+                    targetState = activeCompactMeta?.title ?: strings.settingsTitle,
+                    transitionSpec = {
+                        (slideInHorizontally(tween(220)) { it / 6 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(150)) { -it / 6 } + fadeOut(tween(140)))
+                    },
+                    label = "settingsHeaderTitle"
+                ) { headerTitle ->
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if (isTwoPane) {
@@ -534,6 +569,7 @@ fun SettingsScreen(
                                 selected = meta.category.id == activeCat.category.id,
                                 showChevron = false,
                                 shape = pixelGroupShape(idx, categories.size),
+                                modifier = Modifier.settingsStagger(idx + 1),
                                 onClick = {
                                     hapticTick()
                                     selectedCategoryId = meta.category.id
@@ -553,7 +589,10 @@ fun SettingsScreen(
                         AnimatedContent(
                             targetState = activeCat.category,
                             transitionSpec = {
-                                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                (fadeIn(tween(200)) + scaleIn(
+                                    initialScale = 0.97f,
+                                    animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)
+                                )) togetherWith (fadeOut(tween(130)) + scaleOut(targetScale = 0.98f))
                             },
                             label = "settingsMasterDetailPane"
                         ) { category ->
@@ -580,27 +619,31 @@ fun SettingsScreen(
                     targetState = compactOpenedCategoryId,
                     transitionSpec = {
                         if (targetState != null) {
-                            (slideInHorizontally(tween(260, easing = pixelEase)) { (it * 0.28f).toInt() } +
-                                fadeIn(tween(210)) +
-                                androidx.compose.animation.scaleIn(
-                                    initialScale = 0.97f,
-                                    animationSpec = tween(260, easing = pixelEase)
+                            (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 285f)) { (it * 0.58f).toInt() } +
+                                fadeIn(tween(220)) +
+                                scaleIn(
+                                    initialScale = 0.90f,
+                                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 285f)
                                 )) togetherWith
-                                (slideOutHorizontally(tween(210, easing = pixelEase)) { -(it * 0.14f).toInt() } +
-                                    fadeOut(tween(170)) +
-                                    androidx.compose.animation.scaleOut(
-                                        targetScale = 0.975f,
-                                        animationSpec = tween(210, easing = pixelEase)
+                                (slideOutHorizontally(tween(240, easing = pixelEase)) { -(it * 0.22f).toInt() } +
+                                    fadeOut(tween(180)) +
+                                    scaleOut(
+                                        targetScale = 0.94f,
+                                        animationSpec = tween(240, easing = pixelEase)
                                     ))
                         } else {
-                            (slideInHorizontally(tween(260, easing = pixelEase)) { -(it * 0.16f).toInt() } +
-                                fadeIn(tween(210)) +
-                                androidx.compose.animation.scaleIn(
-                                    initialScale = 0.975f,
-                                    animationSpec = tween(260, easing = pixelEase)
+                            (slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 290f)) { -(it * 0.25f).toInt() } +
+                                fadeIn(tween(220)) +
+                                scaleIn(
+                                    initialScale = 0.93f,
+                                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 290f)
                                 )) togetherWith
-                                (slideOutHorizontally(tween(210, easing = pixelEase)) { (it * 0.28f).toInt() } +
-                                    fadeOut(tween(170)))
+                                (slideOutHorizontally(tween(240, easing = pixelEase)) { (it * 0.58f).toInt() } +
+                                    fadeOut(tween(180)) +
+                                    scaleOut(
+                                        targetScale = 0.91f,
+                                        animationSpec = tween(240, easing = pixelEase)
+                                    ))
                         }
                     },
                     label = "compactSettingsNav",
@@ -623,6 +666,7 @@ fun SettingsScreen(
                                     selected = false,
                                     showChevron = true,
                                     shape = pixelGroupShape(idx, categories.size),
+                                    modifier = Modifier.settingsStagger(idx + 1),
                                     onClick = {
                                         hapticTick()
                                         compactOpenedCategoryId = meta.category.id
@@ -659,9 +703,22 @@ private fun SettingsCategoryListRow(
     selected: Boolean,
     showChevron: Boolean,
     shape: Shape = RoundedCornerShape(20.dp),
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val badgeMorph = remember { androidx.graphics.shapes.Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
+    val badgeBuffer = remember { com.example.ui.theme.MorphPathBuffer() }
+    val badgeProgress by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 1f
+            selected -> 0.72f
+            else -> 0f
+        },
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+        label = "settingsCatMorph_${meta.category.id}"
+    )
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
@@ -672,8 +729,9 @@ private fun SettingsCategoryListRow(
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .expressivePressBounce(interactionSource, pressedScale = 1.02f)
             .minimumInteractiveComponentSize()
             .testTag(meta.testTag)
     ) {
@@ -687,8 +745,15 @@ private fun SettingsCategoryListRow(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(42.dp)
-                    .clip(CircleShape)
-                    .background(meta.badgeColor)
+                    .drawBehind {
+                        val path = badgeBuffer.build(
+                            morph = badgeMorph,
+                            progress = badgeProgress,
+                            width = size.width,
+                            height = size.height
+                        )
+                        drawPath(path = path, color = meta.badgeColor)
+                    }
             ) {
                 Icon(
                     imageVector = meta.icon,
@@ -2723,24 +2788,38 @@ private fun LazyListScope.equalizerSettingsItems(
 ) {
     item(key = "sec_eq") { PixelSectionHeader(strings.settingsEqualizerTitle) }
     item(key = "open_eq") {
+        val openEqInteraction = remember { MutableInteractionSource() }
         PixelGroupCard(shape = pixelGroupShape(0, 2)) {
             Text(strings.menuEqualizerSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = onOpenEqualizerSheet,
-                modifier = Modifier.fillMaxWidth().testTag("settings_open_eq_button")
+                interactionSource = openEqInteraction,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .expressivePressBounce(openEqInteraction, pressedScale = 1.04f)
+                    .testTag("settings_open_eq_button")
             ) {
                 Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(strings.menuEqualizer)
+                Text(strings.menuEqualizer, fontWeight = FontWeight.SemiBold)
             }
         }
     }
     item(key = "reset_dsp") {
+        val resetDspInteraction = remember { MutableInteractionSource() }
         PixelGroupCard(shape = pixelGroupShape(1, 2)) {
             Text(strings.settingsResetDspSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(
                 onClick = onRequestResetDsp,
-                modifier = Modifier.fillMaxWidth().testTag("settings_reset_dsp_button")
+                interactionSource = resetDspInteraction,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .expressivePressBounce(resetDspInteraction, pressedScale = 1.04f)
+                    .testTag("settings_reset_dsp_button")
             ) {
                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -3327,7 +3406,11 @@ private fun AboutInteractiveShapesCard(strings: AppStrings) {
             interactivePolygons.forEachIndexed { idx, polygon ->
                 val isSelected = idx == activeTile
                 val shape = remember(polygon) { PolygonShape(polygon, rotationDegrees = idx * 8f) }
-                val tileScale = if (isSelected) 1.14f else 1f
+                val tileScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.15f else 1f,
+                    animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+                    label = "aboutShapeTileScale_$idx"
+                )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -3479,15 +3562,19 @@ private fun PixelSwitchRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val rowInteraction = remember { MutableInteractionSource() }
     Surface(
         onClick = {
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onCheckedChange(!checked)
         },
+        interactionSource = rowInteraction,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .expressivePressBounce(rowInteraction, pressedScale = 1.015f)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -3591,14 +3678,17 @@ private fun <T> PixelChoicePickerRow(
     val hapticsEnabled = LocalHapticsEnabled.current
     var showSheet by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: ""
+    val rowInteraction = remember { MutableInteractionSource() }
 
     Surface(
         onClick = { showSheet = true },
+        interactionSource = rowInteraction,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .fillMaxWidth()
+            .expressivePressBounce(rowInteraction, pressedScale = 1.015f)
             .minimumInteractiveComponentSize()
     ) {
         Row(

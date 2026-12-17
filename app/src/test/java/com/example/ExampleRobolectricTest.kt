@@ -586,5 +586,104 @@ class ExampleRobolectricTest {
     assertEquals(520, saved.virtualizerStrength)
     assertEquals(listOf(300, 150, 0, -100, 400), saved.eqBandLevelsMillibels)
   }
+
+  @Test
+  fun `search query matcher handles bilingual genres hi-res formats and yo normalization`() {
+    val track = Track(
+      id = "t_search",
+      title = "Тёплая Акустика",
+      artist = "Морской Ветер",
+      album = "Берег",
+      durationMs = 210_000L,
+      sourceType = TrackSource.BUNDLED,
+      audioFormat = "FLAC • 352 kbps",
+      genreTag = "Акустика • Чиллаут",
+      lyrics = "Тихий прибой на рассвете"
+    )
+    assertTrue(com.example.ui.matchesTrackQuery(track, "акустика"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "acoustic"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "chill"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "lossless"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "теплая прибой"))
+    assertFalse(com.example.ui.matchesTrackQuery(track, "метал рок"))
+  }
+
+  @Test
+  fun `spotify dto resolvedTrack supports both track and item keys`() {
+    val trackPayload = com.example.data.remote.SpotifyTrackDto(
+      id = "sp1",
+      name = "Wave Crest",
+      durationMs = 195_000L
+    )
+    val itemPayload = com.example.data.remote.SpotifyTrackDto(
+      id = "sp2",
+      name = "Deep Tide",
+      durationMs = 205_000L
+    )
+    assertEquals(
+      "sp1",
+      com.example.data.remote.SpotifySavedTrackItemDto(track = trackPayload, item = null).resolvedTrack()?.id
+    )
+    assertEquals(
+      "sp2",
+      com.example.data.remote.SpotifySavedTrackItemDto(track = null, item = itemPayload).resolvedTrack()?.id
+    )
+    assertEquals(
+      null,
+      com.example.data.remote.SpotifySavedTrackItemDto(
+        track = com.example.data.remote.SpotifyTrackDto(id = "", name = "")
+      ).resolvedTrack()
+    )
+  }
+
+  @Test
+  fun `spotify pkce uri includes show_dialog when requested and classifies 403 errors`() {
+    val uriWithDialog = com.example.data.remote.SpotifyPkceHelper.buildAuthorizeUri(
+      verifier = "test_verifier_0987654321",
+      state = "state_xyz",
+      clientIdOverride = "cid_999",
+      showDialog = true
+    )
+    assertEquals("true", uriWithDialog?.getQueryParameter("show_dialog"))
+
+    val devModeMsgRu = com.example.data.classifySpotifyHttpError(
+      code = 403,
+      errorBody = "User not registered in the Developer Dashboard",
+      isEnglish = false
+    )
+    assertTrue(devModeMsgRu.contains("User Management"))
+
+    val devModeMsgEn = com.example.data.classifySpotifyHttpError(
+      code = 403,
+      errorBody = "",
+      isEnglish = true
+    )
+    assertTrue(devModeMsgEn.contains("403") && devModeMsgEn.contains("User Management"))
+
+    val scopeMsgEn = com.example.data.classifySpotifyHttpError(
+      code = 403,
+      errorBody = "Insufficient client scope",
+      isEnglish = true
+    )
+    assertTrue(scopeMsgEn.contains("permissions", ignoreCase = true))
+
+    val authMsgRu = com.example.data.classifySpotifyHttpError(
+      code = 401,
+      errorBody = "The access token expired",
+      isEnglish = false
+    )
+    assertTrue(authMsgRu.contains("401"))
+  }
+
+  @Test
+  fun `onboarding completion persists once across reads`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PrefsDataStore(context)
+    prefs.setHasCompletedOnboarding(false)
+    assertFalse(prefs.settingsFlow.first().hasCompletedOnboarding)
+    prefs.setHasCompletedOnboarding(true)
+    assertTrue(prefs.settingsFlow.first().hasCompletedOnboarding)
+  }
 }
+
 

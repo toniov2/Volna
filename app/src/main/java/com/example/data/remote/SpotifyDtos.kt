@@ -21,7 +21,7 @@ data class SpotifyImageDto(
 
 @JsonClass(generateAdapter = true)
 data class SpotifyUserProfileDto(
-    @Json(name = "id") val id: String,
+    @Json(name = "id") val id: String = "",
     @Json(name = "display_name") val displayName: String? = null,
     @Json(name = "email") val email: String? = null,
     @Json(name = "images") val images: List<SpotifyImageDto> = emptyList()
@@ -29,22 +29,22 @@ data class SpotifyUserProfileDto(
 
 @JsonClass(generateAdapter = true)
 data class SpotifyArtistDto(
-    @Json(name = "id") val id: String,
-    @Json(name = "name") val name: String
+    @Json(name = "id") val id: String = "",
+    @Json(name = "name") val name: String = ""
 )
 
 @JsonClass(generateAdapter = true)
 data class SpotifyAlbumDto(
-    @Json(name = "id") val id: String,
-    @Json(name = "name") val name: String,
+    @Json(name = "id") val id: String = "",
+    @Json(name = "name") val name: String = "",
     @Json(name = "images") val images: List<SpotifyImageDto> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
 data class SpotifyTrackDto(
-    @Json(name = "id") val id: String,
-    @Json(name = "name") val name: String,
-    @Json(name = "duration_ms") val durationMs: Long,
+    @Json(name = "id") val id: String = "",
+    @Json(name = "name") val name: String = "",
+    @Json(name = "duration_ms") val durationMs: Long = 0L,
     @Json(name = "preview_url") val previewUrl: String? = null,
     @Json(name = "uri") val uri: String? = null,
     @Json(name = "artists") val artists: List<SpotifyArtistDto> = emptyList(),
@@ -53,8 +53,12 @@ data class SpotifyTrackDto(
 
 @JsonClass(generateAdapter = true)
 data class SpotifySavedTrackItemDto(
-    @Json(name = "track") val track: SpotifyTrackDto? = null
-)
+    @Json(name = "track") val track: SpotifyTrackDto? = null,
+    @Json(name = "item") val item: SpotifyTrackDto? = null
+) {
+    fun resolvedTrack(): SpotifyTrackDto? =
+        (track ?: item)?.takeIf { it.id.isNotBlank() && it.name.isNotBlank() }
+}
 
 @JsonClass(generateAdapter = true)
 data class SpotifySavedTracksResponse(
@@ -63,8 +67,8 @@ data class SpotifySavedTracksResponse(
 
 @JsonClass(generateAdapter = true)
 data class SpotifyPlaylistDto(
-    @Json(name = "id") val id: String,
-    @Json(name = "name") val name: String,
+    @Json(name = "id") val id: String = "",
+    @Json(name = "name") val name: String = "",
     @Json(name = "description") val description: String? = null,
     @Json(name = "images") val images: List<SpotifyImageDto> = emptyList()
 )

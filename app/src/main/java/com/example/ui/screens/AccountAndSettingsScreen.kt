@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -78,6 +80,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.model.SpotifyAuthState
 import com.example.ui.components.AnimatedMorphingShapeRibbon
 import com.example.ui.components.ExpressiveLivingBackdropShapes
@@ -133,6 +137,24 @@ fun AccountProfileScreen(
     var showEditProfileDialog by remember { mutableStateOf(false) }
     BackHandler { onBack() }
 
+    val profileReveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(28L)
+        profileReveal.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 270f)
+        )
+    }
+    fun Modifier.profileStagger(step: Int): Modifier = this.graphicsLayer {
+        val start = (step * 0.08f).coerceAtMost(0.40f)
+        val p = ((profileReveal.value - start) / (1f - start)).coerceIn(0f, 1f)
+        alpha = p
+        translationY = (1f - p) * 26.dp.toPx()
+        val sc = 0.94f + 0.06f * p
+        scaleX = sc
+        scaleY = sc
+    }
+
     val effectiveDisplayName = customDisplayName.ifBlank { authState.userDisplayName ?: strings.localAccountName }
     val effectiveAvatar = customAvatarUri?.takeIf { it.isNotBlank() } ?: authState.userAvatarUrl
 
@@ -180,6 +202,7 @@ fun AccountProfileScreen(
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
+                .profileStagger(0)
         ) {
             ExpressiveShapeIconButton(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -234,7 +257,10 @@ fun AccountProfileScreen(
                 )
                 val avatarHaloStroke = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
 
-                PixelGroupCard(shape = pixelGroupShape(0, 2)) {
+                PixelGroupCard(
+                    shape = pixelGroupShape(0, 2),
+                    modifier = Modifier.profileStagger(1)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -262,8 +288,13 @@ fun AccountProfileScreen(
                                 )
                         ) {
                             if (!effectiveAvatar.isNullOrBlank()) {
+                                val avatarRequest = ImageRequest.Builder(LocalContext.current)
+                                    .data(effectiveAvatar)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .build()
                                 AsyncImage(
-                                    model = effectiveAvatar,
+                                    model = avatarRequest,
                                     contentDescription = strings.accountMenuTitle,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -352,7 +383,10 @@ fun AccountProfileScreen(
             }
 
             item(key = "profile_stats") {
-                PixelGroupCard(shape = pixelGroupShape(1, 2)) {
+                PixelGroupCard(
+                    shape = pixelGroupShape(1, 2),
+                    modifier = Modifier.profileStagger(2)
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         modifier = Modifier.fillMaxWidth()
@@ -391,12 +425,14 @@ fun AccountProfileScreen(
                     ),
                     trailingBadge = if (isDecemberSeason) "$wrappedYear" else strings.wrappedOpenBtn,
                     onClick = onOpenWrapped,
-                    modifier = Modifier.testTag("account_menu_wrapped_row")
+                    modifier = Modifier
+                        .profileStagger(3)
+                        .testTag("account_menu_wrapped_row")
                 )
             }
 
             // Section 1: Sound & Preferences
-            item(key = "sec_controls") { PixelSectionHeader(controlsHeader) }
+            item(key = "sec_controls") { PixelSectionHeader(controlsHeader, modifier = Modifier.profileStagger(4)) }
             item(key = "row_settings") {
                 PixelGroupedNavRow(
                     icon = Icons.Filled.Settings,
@@ -406,7 +442,9 @@ fun AccountProfileScreen(
                     iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                     shape = pixelGroupShape(0, 3),
                     onClick = onOpenSettings,
-                    modifier = Modifier.testTag("account_menu_settings_row")
+                    modifier = Modifier
+                        .profileStagger(4)
+                        .testTag("account_menu_settings_row")
                 )
             }
             item(key = "row_eq") {
@@ -418,7 +456,9 @@ fun AccountProfileScreen(
                     iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                     shape = pixelGroupShape(1, 3),
                     onClick = onOpenEqualizer,
-                    modifier = Modifier.testTag("account_menu_eq_row")
+                    modifier = Modifier
+                        .profileStagger(4)
+                        .testTag("account_menu_eq_row")
                 )
             }
             item(key = "row_offline") {
@@ -431,12 +471,13 @@ fun AccountProfileScreen(
                     badgeColor = MaterialTheme.colorScheme.secondaryContainer,
                     iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                     shape = pixelGroupShape(2, 3),
+                    modifier = Modifier.profileStagger(4),
                     switchTestTag = "account_menu_offline_switch"
                 )
             }
 
             // Section 2: Library & Services
-            item(key = "sec_sources") { PixelSectionHeader(sourcesHeader) }
+            item(key = "sec_sources") { PixelSectionHeader(sourcesHeader, modifier = Modifier.profileStagger(5)) }
             val sourceRowCount = if (authState.isConnected) 4 else 3
             if (authState.isConnected) {
                 item(key = "row_spotify_sync") {
@@ -636,8 +677,13 @@ fun AccountProfileScreen(
                             .background(MaterialTheme.colorScheme.primaryContainer)
                     ) {
                         if (!effectiveAvatar.isNullOrBlank()) {
+                            val dialogAvatarReq = ImageRequest.Builder(LocalContext.current)
+                                .data(effectiveAvatar)
+                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .build()
                             AsyncImage(
-                                model = effectiveAvatar,
+                                model = dialogAvatarReq,
                                 contentDescription = strings.profileEditTitle,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

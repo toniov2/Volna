@@ -35,7 +35,8 @@ object SpotifyPkceHelper {
     fun buildAuthorizeUri(
         verifier: String,
         state: String,
-        clientIdOverride: String? = null
+        clientIdOverride: String? = null,
+        showDialog: Boolean = false
     ): Uri? {
         val clientId = clientIdOverride?.trim()?.takeIf { it.isNotBlank() } ?: BuildConfig.SPOTIFY_CLIENT_ID
         if (clientId.isBlank() || clientId == "YOUR_SPOTIFY_CLIENT_ID") return null
@@ -48,6 +49,11 @@ object SpotifyPkceHelper {
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("state", state)
             .appendQueryParameter("scope", SCOPES)
+            .apply {
+                if (showDialog) {
+                    appendQueryParameter("show_dialog", "true")
+                }
+            }
             .build()
     }
 
