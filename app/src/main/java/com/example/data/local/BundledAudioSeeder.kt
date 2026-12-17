@@ -31,7 +31,22 @@ class BundledAudioSeeder(
     )
 
     suspend fun seedIfEmpty() = withContext(Dispatchers.IO) {
-        if (dao.getTrackCount() > 0) return@withContext
+        if (dao.getTrackCount() > 0) {
+            val legacyTrack = dao.getTrackById("bundled_acoustic_linen")
+            if (legacyTrack != null &&
+                (legacyTrack.artist == "Лесной Струнный" || legacyTrack.title == "Утренний сад")
+            ) {
+                dao.updateTrackMetadata(
+                    trackId = "bundled_acoustic_linen",
+                    title = "Солнечный бриз",
+                    artist = "Лазурный Горизонт",
+                    album = "Летний Эфир",
+                    genreTag = "Чиллаут",
+                    artworkUrl = legacyTrack.artworkUrl
+                )
+            }
+            return@withContext
+        }
 
         val audioDir = File(context.filesDir, "bundled_audio").apply { mkdirs() }
         val now = System.currentTimeMillis()
@@ -95,20 +110,20 @@ class BundledAudioSeeder(
             ),
             SeedSpec(
                 id = "bundled_acoustic_linen",
-                title = "Утренний сад",
-                artist = "Лесной Струнный",
-                album = "Солнечный лён",
-                genreTag = "Акустика",
+                title = "Солнечный бриз",
+                artist = "Лазурный Горизонт",
+                album = "Летний Эфир",
+                genreTag = "Чиллаут",
                 artworkResName = "img_cover_acoustic_1796959186189",
                 baseFreqs = doubleArrayOf(261.63, 329.63, 392.0, 493.88),
                 tempoHz = 1.0,
                 durationSec = 25,
                 isLiked = true,
                 lyrics = """
-                    [00:00] Первые лучи касаются листвы
-                    [00:06] Лёгкий перебор живых струн
-                    [00:12] Тёплый воздух пахнет травами и дождём
-                    [00:18] Спокойное дыхание нового утра
+                    [00:00] Тёплый ветер касается побережья
+                    [00:06] Мягкий перелив прозрачных аккордов
+                    [00:12] Золотой закат ложится на воду
+                    [00:18] Спокойное дыхание чистого звука
                 """.trimIndent()
             ),
             SeedSpec(

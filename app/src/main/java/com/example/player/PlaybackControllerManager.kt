@@ -13,6 +13,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.MusicRepository
 import com.example.data.local.PersistedPlaybackSession
+import com.example.data.model.PlaybackProgress
 import com.example.data.model.PlaybackUiState
 import com.example.data.model.RepeatMode
 import com.example.data.model.Track
@@ -50,6 +51,9 @@ class PlaybackControllerManager(
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
+
+    private val _progress = MutableStateFlow(PlaybackProgress())
+    val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
 
     private val _playbackErrors = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val playbackErrors: SharedFlow<String> = _playbackErrors.asSharedFlow()
@@ -197,6 +201,7 @@ class PlaybackControllerManager(
         val repeatEnum = runCatching { RepeatMode.valueOf(session.repeatMode) }.getOrDefault(RepeatMode.OFF)
         val restoredShuffle = if (persistShuffleEnabled) session.shuffleEnabled else false
 
+        _progress.value = PlaybackProgress(positionMs = pos, durationMs = current.durationMs)
         _uiState.update {
             it.copy(
                 currentTrack = current,
@@ -210,7 +215,7 @@ class PlaybackControllerManager(
                 playbackSpeed = session.speed
             )
         }
-        updateWidgetForTrack(current, isPlaying = false)
+        updateWidgetForTrack(current, isPlaying = false, positionMs = pos, durationMs = current.durationMs)
 
         controller?.let { mc ->
             val mediaItems = restoredQueue.mapNotNull { it.toMediaItem() }
@@ -280,8 +285,10 @@ class PlaybackControllerManager(
         }
 
         val current = playable[safeIndex]
+        val safeStartPos = startPositionMs.coerceAtLeast(0L)
         flushListeningTime()
         currentListeningTrack = current
+        _progress.value = PlaybackProgress(positionMs = safeStartPos, durationMs = current.durationMs)
         _uiState.update {
             it.copy(
                 currentTrack = current,
@@ -289,12 +296,12 @@ class PlaybackControllerManager(
                 currentQueueIndex = safeIndex,
                 isPlaying = true,
                 durationMs = current.durationMs,
-                positionMs = startPositionMs.coerceAtLeast(0L),
+                positionMs = safeStartPos,
                 abLoopStartMs = null,
                 abLoopEndMs = null
             )
         }
-        updateWidgetForTrack(current, isPlaying = true, positionMs = startPositionMs.coerceAtLeast(0L))
+        updateWidgetForTrack(current, isPlaying = true, positionMs = safeStartPos, durationMs = current.durationMs)
         persistSessionSnapshot()
         scope.launch { repository.markTrackPlayed(current.id) }
     }
@@ -313,7 +320,11 @@ class PlaybackControllerManager(
                 mc.play()
                 _uiState.update { it.copy(isPlaying = true) }
             } else {
-                playTracks(state.queue.ifEmpty { listOf(state.currentTrack) }, state.currentQueueIndex.coerceAtLeast(0), state.positionMs)
+                playTracks(
+                    state.queue.ifEmpty { listOf(state.currentTrack) },
+                    state.currentQueueIndex.coerceAtLeast(0),
+                    _progress.value.positionMs
+                )
             }
         } else if (state.currentTrack == null && fallbackTracks.isNotEmpty()) {
             playTracks(fallbackTracks, 0)
@@ -399,7 +410,7 @@ class PlaybackControllerManager(
         val mc = controller ?: run {
             val state = _uiState.value
             if (state.queue.isNotEmpty()) {
-                playTracks(state.queue, state.currentQueueIndex.coerceAtLeast(0), state.positionMs)
+                playTracks(state.queue, state.currentQueueIndex.coerceAtLeast(0), _progress.value.positionMs)
             }
             return
         }
@@ -411,7 +422,7 @@ class PlaybackControllerManager(
             val state = _uiState.value
             if ((mc.playbackState == Player.STATE_IDLE || mc.mediaItemCount == 0) && state.queue.isNotEmpty()) {
                 val idx = state.currentQueueIndex.coerceAtLeast(0)
-                playTracks(state.queue, idx, state.positionMs)
+                playTracks(state.queue, idx, _progress.value.positionMs)
             } else {
                 mc.play()
                 _uiState.update { it.copy(isPlaying = true) }
@@ -424,8 +435,9 @@ class PlaybackControllerManager(
         val mc = controller ?: return
         mc.pause()
         mc.seekTo(0L)
+        _progress.update { it.copy(positionMs = 0L) }
         _uiState.update { it.copy(isPlaying = false, positionMs = 0L) }
-        updateWidgetForTrack(_uiState.value.currentTrack, false)
+        updateWidgetForTrack(_uiState.value.currentTrack, false, positionMs = 0L)
     }
 
     fun dismissMiniPlayer() {
@@ -434,6 +446,7 @@ class PlaybackControllerManager(
             mc.stop()
             mc.clearMediaItems()
         }
+        _progress.value = PlaybackProgress()
         _uiState.update {
             it.copy(
                 currentTrack = null,
@@ -446,24 +459,25 @@ class PlaybackControllerManager(
                 abLoopEndMs = null
             )
         }
-        updateWidgetForTrack(null, false)
+        updateWidgetForTrack(null, false, positionMs = 0L, durationMs = 0L)
         scope.launch(Dispatchers.IO + safeHandler) {
             repository.prefs.savePlaybackSession(PersistedPlaybackSession())
         }
     }
 
     fun seekTo(positionMs: Long) {
-        val duration = _uiState.value.durationMs.coerceAtLeast(0L)
+        val duration = _progress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs.coerceAtLeast(0L)
         val clamped = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
         val mc = controller
         if (mc != null && mc.mediaItemCount > 0) {
             mc.seekTo(clamped)
         }
+        _progress.value = PlaybackProgress(positionMs = clamped, durationMs = duration)
         _uiState.update { it.copy(positionMs = clamped) }
     }
 
     fun seekByDelta(deltaMs: Long) {
-        val current = controller?.currentPosition ?: _uiState.value.positionMs
+        val current = controller?.currentPosition ?: _progress.value.positionMs
         seekTo(current + deltaMs)
     }
 
@@ -552,7 +566,7 @@ class PlaybackControllerManager(
     }
 
     fun toggleAbLoopPoint() {
-        val pos = controller?.currentPosition ?: _uiState.value.positionMs
+        val pos = controller?.currentPosition ?: _progress.value.positionMs
         val currentStart = _uiState.value.abLoopStartMs
         val currentEnd = _uiState.value.abLoopEndMs
         when {
@@ -659,13 +673,15 @@ class PlaybackControllerManager(
         val currentMediaId = mc.currentMediaItem?.mediaId
         val matchedTrack = currentMediaId?.let { trackLookup[it] } ?: _uiState.value.currentTrack
         val duration = mc.duration.takeIf { it > 0L } ?: matchedTrack?.durationMs ?: 0L
+        val pos = mc.currentPosition.coerceAtLeast(0L)
+        _progress.value = PlaybackProgress(positionMs = pos, durationMs = duration)
         _uiState.update { state ->
             state.copy(
                 currentTrack = matchedTrack,
                 currentQueueIndex = mc.currentMediaItemIndex,
                 isPlaying = mc.isPlaying,
                 isBuffering = mc.playbackState == Player.STATE_BUFFERING,
-                positionMs = mc.currentPosition.coerceAtLeast(0L),
+                positionMs = pos,
                 durationMs = duration,
                 shuffleEnabled = mc.shuffleModeEnabled,
                 repeatMode = mapRepeatMode(mc.repeatMode)
@@ -674,7 +690,7 @@ class PlaybackControllerManager(
         updateWidgetForTrack(
             track = matchedTrack,
             isPlaying = mc.isPlaying,
-            positionMs = mc.currentPosition.coerceAtLeast(0L),
+            positionMs = pos,
             durationMs = duration,
             force = true
         )
@@ -683,38 +699,46 @@ class PlaybackControllerManager(
     private fun updateWidgetForTrack(
         track: Track?,
         isPlaying: Boolean,
-        positionMs: Long = _uiState.value.positionMs,
-        durationMs: Long = track?.durationMs ?: _uiState.value.durationMs,
+        positionMs: Long = _progress.value.positionMs,
+        durationMs: Long = track?.durationMs ?: _progress.value.durationMs,
         force: Boolean = true
     ) {
-        VolnaWidgetUpdater.updateState(
-            context = context,
-            trackId = track?.id,
-            title = track?.title,
-            artist = track?.artist,
-            isPlaying = isPlaying,
-            artworkResName = track?.artworkResName,
-            audioFormat = track?.audioFormat,
-            isLiked = track?.isLiked ?: false,
-            positionMs = positionMs,
-            durationMs = durationMs,
-            force = force
-        )
+        scope.launch(Dispatchers.Default + safeHandler) {
+            VolnaWidgetUpdater.updateState(
+                context = context,
+                trackId = track?.id,
+                title = track?.title,
+                artist = track?.artist,
+                isPlaying = isPlaying,
+                artworkResName = track?.artworkResName,
+                audioFormat = track?.audioFormat,
+                isLiked = track?.isLiked ?: false,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                force = force
+            )
+        }
     }
 
     private fun persistSessionSnapshot() {
         val state = _uiState.value
         val track = state.currentTrack ?: return
-        val snapshot = PersistedPlaybackSession(
-            trackId = track.id,
-            queueIds = state.queue.map { it.id },
-            queueIndex = state.currentQueueIndex.coerceAtLeast(0),
-            positionMs = state.positionMs,
-            shuffleEnabled = if (persistShuffleEnabled) state.shuffleEnabled else false,
-            repeatMode = state.repeatMode.name,
-            speed = state.playbackSpeed
-        )
+        val queueSnapshot = state.queue
+        val queueIdx = state.currentQueueIndex.coerceAtLeast(0)
+        val posMs = _progress.value.positionMs
+        val shuffle = if (persistShuffleEnabled) state.shuffleEnabled else false
+        val repeatName = state.repeatMode.name
+        val speed = state.playbackSpeed
         scope.launch(Dispatchers.IO + safeHandler) {
+            val snapshot = PersistedPlaybackSession(
+                trackId = track.id,
+                queueIds = queueSnapshot.map { it.id },
+                queueIndex = queueIdx,
+                positionMs = posMs,
+                shuffleEnabled = shuffle,
+                repeatMode = repeatName,
+                speed = speed
+            )
             repository.prefs.savePlaybackSession(snapshot)
         }
     }
@@ -743,11 +767,14 @@ class PlaybackControllerManager(
                 val mc = controller
                 if (mc != null && mc.isPlaying) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
-                    val duration = mc.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
+                    val duration = mc.duration.takeIf { it > 0L }
+                        ?: _progress.value.durationMs.takeIf { it > 0L }
+                        ?: _uiState.value.durationMs
 
                     // A-B Loop enforcement with seek debounce to avoid stutter while buffering
-                    val abStart = _uiState.value.abLoopStartMs
-                    val abEnd = _uiState.value.abLoopEndMs
+                    val stateSnap = _uiState.value
+                    val abStart = stateSnap.abLoopStartMs
+                    val abEnd = stateSnap.abLoopEndMs
                     val nowMs = System.currentTimeMillis()
                     if (abStart != null && abEnd != null && pos >= abEnd && nowMs - lastAbSeekAtMs >= 800L) {
                         lastAbSeekAtMs = nowMs
@@ -755,9 +782,9 @@ class PlaybackControllerManager(
                     }
 
                     // Crossfade volume envelope (unless sleep timer fade-out active)
-                    val sleepRem = _uiState.value.sleepTimerRemainingSec
+                    val sleepRem = stateSnap.sleepTimerRemainingSec
                     if (sleepRem == null || !sleepTimerFadeOut || sleepRem > 10) {
-                        val cfMs = _uiState.value.crossfadeSec * 1000L
+                        val cfMs = stateSnap.crossfadeSec * 1000L
                         if (cfMs > 0L && duration > cfMs * 2L) {
                             val tIn = (pos.toFloat() / (cfMs * 0.6f)).coerceIn(0f, 1f)
                             val remaining = (duration - pos).coerceAtLeast(0L)
@@ -784,14 +811,12 @@ class PlaybackControllerManager(
                         persistSessionSnapshot()
                     }
 
-                    _uiState.update {
-                        it.copy(
-                            positionMs = pos,
-                            durationMs = duration
-                        )
+                    val prevProg = _progress.value
+                    if (prevProg.positionMs != pos || prevProg.durationMs != duration) {
+                        _progress.value = PlaybackProgress(positionMs = pos, durationMs = duration)
                     }
                     updateWidgetForTrack(
-                        track = _uiState.value.currentTrack,
+                        track = stateSnap.currentTrack,
                         isPlaying = true,
                         positionMs = pos,
                         durationMs = duration,

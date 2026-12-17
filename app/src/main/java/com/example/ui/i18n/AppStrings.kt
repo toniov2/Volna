@@ -552,6 +552,115 @@ interface AppStrings {
     val settingsSecBehaviorControls: String
     val wrappedPillTitle: String
     val dailyMixShuffleCd: String
+    val addBtn: String
+    val versionBetaBadge: String
+    val settingsPlaylistCoverZoomTitle: String
+    val settingsPlaylistCoverZoomSub: String
+    val spotifyEnterClientIdTitle: String
+    val spotifySaveAndConnectBtn: String
+    val capabilitiesDacLabel: String
+    val capabilitiesLowLatencyLabel: String
+    val storageStatusLabel: String
+    val aboutEngineTitle: String
+    val aboutChannelLabel: String
+    val aboutFormatsTitle: String
+    val settingsScanDeviceBtn: String
+    val lyricsFindOnlineBtn: String
+    val lyricsSearchingOnline: String
+    val lyricsOnlineNotFound: String
+    val lyricsOnlineFound: String
+    val btSheetDeviceTitle: String
+    val btSheetCodecLabel: String
+    val btSheetBatteryTitle: String
+    val btSheetProfileCardTitle: String
+    val btSheetNoProfileHint: String
+    val btSheetOpenEqBtn: String
+    val btSheetOpenSettingsBtn: String
+    val btSheetRefreshBtn: String
+
+    // Confirmations & Bottom Toast Notifications
+    val confirmDeleteBtn: String
+    val confirmClearBtn: String
+    val confirmResetBtn: String
+    val confirmRemoveBtn: String
+    val deleteTrackConfirmTitle: String
+    val deleteTrackConfirmMsg: String
+    val deleteBatchConfirmTitle: String
+    val deleteBatchConfirmMsg: String
+    val deletePlaylistConfirmTitle: String
+    val deletePlaylistConfirmMsg: String
+    val clearQueueConfirmTitle: String
+    val clearQueueConfirmMsg: String
+    val clearCacheConfirmTitle: String
+    val clearCacheConfirmMsg: String
+    val clearHistoryConfirmTitle: String
+    val clearHistoryConfirmMsg: String
+    val resetDspConfirmTitle: String
+    val resetDspConfirmMsg: String
+    val purgeDemoConfirmTitle: String
+    val purgeDemoConfirmMsg: String
+    val removeFolderConfirmTitle: String
+    val removeFolderConfirmMsg: String
+    val deleteEqProfileConfirmTitle: String
+    val deleteEqProfileConfirmMsg: String
+    val toastEqChanged: String
+    val toastSettingUpdated: String
+    val toastThemeUpdated: String
+    val toastProfileRemoved: String
+    val toastFolderRemoved: String
+    val toastQueueCleared: String
+    val undoBtn: String
+    val swipeQueueNextLabel: String
+    val swipeFavoriteLabel: String
+
+    // Visualizers, Motion Blur, Storage Breakdown, Onboarding Capabilities & Spotify Guide
+    val settingsVisualizerTitle: String
+    val settingsVisualizerSub: String
+    val settingsVisualizerStyleTitle: String
+    val vizStyleWave: String
+    val vizStyleBars: String
+    val vizStyleAurora: String
+    val settingsMotionBlurTitle: String
+    val settingsMotionBlurSub: String
+    val storageTotalUsedLabel: String
+    val storageOfflineAudioLabel: String
+    val storageBundledAudioLabel: String
+    val storageCoverCacheLabel: String
+    val storageDatabaseLabel: String
+    val storageClearCoversBtn: String
+    val storageClearCoversConfirmTitle: String
+    val storageClearCoversConfirmMsg: String
+    val storageTracksCountLabel: String
+    val aboutInteractiveShapesHint: String
+    val aboutArchitectureTitle: String
+    val onboardingCapabilitiesTitle: String
+    val onboardingCap1Title: String
+    val onboardingCap1Sub: String
+    val onboardingCap2Title: String
+    val onboardingCap2Sub: String
+    val onboardingLimitationsTitle: String
+    val onboardingLim1Text: String
+    val onboardingLim2Text: String
+    val onboardingSpotifyGuideTitle: String
+    val onboardingSpotifyStep1: String
+    val onboardingSpotifyStep2: String
+    val onboardingSpotifyStep3: String
+    val onboardingCopyRedirectBtn: String
+    val onboardingCopiedToast: String
+    val onboardingNextBtn: String
+    val onboardingBackBtn: String
+    val onboardingPageWelcomeLabel: String
+    val onboardingPageLocalLabel: String
+    val onboardingPageSpotifyLabel: String
+    val onboardingPageReadyLabel: String
+    val profileEditBtn: String
+    val profileEditTitle: String
+    val profileNameLabel: String
+    val profileNameHint: String
+    val profilePickPhotoBtn: String
+    val profileRemovePhotoBtn: String
+    val profileSaveBtn: String
+    val profileSavedToast: String
 
     fun wrappedMonthName(monthOneBased: Int): String = if (isEnglish) {
         when (monthOneBased) {
@@ -571,6 +680,8 @@ interface AppStrings {
         when (preset) {
             EqPreset.NORMAL -> "Normal"
             EqPreset.BASS_BOOST -> "Bass Boost"
+            EqPreset.DEEP_SUB -> "Deep Sub"
+            EqPreset.SPATIAL_3D -> "3D Stage"
             EqPreset.ELECTRONIC -> "Electronic"
             EqPreset.VOCAL -> "Vocal"
             EqPreset.ROCK -> "Rock"
@@ -1097,6 +1208,112 @@ object RussianStrings : AppStrings {
     override val settingsSecBehaviorControls: String = "Жесты, экран и отклик"
     override val wrappedPillTitle: String = "Итоги года"
     override val dailyMixShuffleCd: String = "Перемешать микс дня"
+    override val addBtn: String = "Добавить"
+    override val versionBetaBadge: String = "Бета"
+    override val settingsPlaylistCoverZoomTitle: String = "Масштаб обложки плейлиста при паузе"
+    override val settingsPlaylistCoverZoomSub: String = "Плавно уменьшать обложку плейлиста, пока музыка на паузе"
+    override val spotifyEnterClientIdTitle: String = "Подключение Spotify"
+    override val spotifySaveAndConnectBtn: String = "Сохранить и войти"
+    override val capabilitiesDacLabel: String = "Макс. частота ЦАП"
+    override val capabilitiesLowLatencyLabel: String = "Низкая задержка"
+    override val storageStatusLabel: String = "Кэш потоков и локальные копии"
+    override val aboutEngineTitle: String = "Ядро воспроизведения"
+    override val aboutChannelLabel: String = "Канал обновлений"
+    override val aboutFormatsTitle: String = "Поддерживаемые форматы"
+    override val settingsScanDeviceBtn: String = "Найти музыку на устройстве"
+    override val lyricsFindOnlineBtn: String = "Найти текст"
+    override val lyricsSearchingOnline: String = "Ищем текст..."
+    override val lyricsOnlineNotFound: String = "Текст не найден онлайн"
+    override val lyricsOnlineFound: String = "Текст загружен онлайн"
+    override val btSheetDeviceTitle: String = "Аудиовыход и наушники"
+    override val btSheetCodecLabel: String = "Выходной тракт"
+    override val btSheetBatteryTitle: String = "Заряд батареи"
+    override val btSheetProfileCardTitle: String = "Профиль звука для устройства"
+    override val btSheetNoProfileHint: String = "Сохраните кривую эквалайзера — Волна применит её автоматически"
+    override val btSheetOpenEqBtn: String = "Эквалайзер"
+    override val btSheetOpenSettingsBtn: String = "Настройки Bluetooth"
+    override val btSheetRefreshBtn: String = "Обновить"
+
+    override val confirmDeleteBtn: String = "Удалить"
+    override val confirmClearBtn: String = "Очистить"
+    override val confirmResetBtn: String = "Сбросить"
+    override val confirmRemoveBtn: String = "Убрать"
+    override val deleteTrackConfirmTitle: String = "Удалить трек?"
+    override val deleteTrackConfirmMsg: String = "Трек исчезнет из вашей медиатеки и скачанных файлов Волны."
+    override val deleteBatchConfirmTitle: String = "Удалить выбранные треки?"
+    override val deleteBatchConfirmMsg: String = "Выбранные треки будут удалены из коллекции Волны."
+    override val deletePlaylistConfirmTitle: String = "Удалить плейлист?"
+    override val deletePlaylistConfirmMsg: String = "Плейлист будет удалён безвозвратно. Сами аудиофайлы останутся."
+    override val clearQueueConfirmTitle: String = "Очистить очередь?"
+    override val clearQueueConfirmMsg: String = "Все следующие треки в очереди будут убраны, кроме текущего."
+    override val clearCacheConfirmTitle: String = "Очистить офлайн-кэш?"
+    override val clearCacheConfirmMsg: String = "Скачанные потоки и временный кэш будут удалены с устройства."
+    override val clearHistoryConfirmTitle: String = "Очистить историю поиска?"
+    override val clearHistoryConfirmMsg: String = "Недавние поисковые запросы будут удалены без затрагивания музыки."
+    override val resetDspConfirmTitle: String = "Сбросить звук и EQ?"
+    override val resetDspConfirmMsg: String = "Полосы эквалайзера, баланс каналов, басы и громкость вернутся в стандарт."
+    override val purgeDemoConfirmTitle: String = "Удалить демо-треки?"
+    override val purgeDemoConfirmMsg: String = "Встроенные демонстрационные композиции будут полностью удалены из коллекции."
+    override val removeFolderConfirmTitle: String = "Убрать папку из автоскана?"
+    override val removeFolderConfirmMsg: String = "Волна больше не будет отслеживать новые файлы в этой папке."
+    override val deleteEqProfileConfirmTitle: String = "Удалить профиль устройства?"
+    override val deleteEqProfileConfirmMsg: String = "Сохранённая настройка эквалайзера для этого устройства будет удалена."
+    override val toastEqChanged: String = "Настройки звука обновлены"
+    override val toastSettingUpdated: String = "Параметр сохранён"
+    override val toastThemeUpdated: String = "Оформление обновлено"
+    override val toastProfileRemoved: String = "Профиль устройства удалён"
+    override val toastFolderRemoved: String = "Папка убрана из отслеживания"
+    override val toastQueueCleared: String = "Очередь очищена"
+    override val undoBtn: String = "Отменить"
+    override val swipeQueueNextLabel: String = "Следующий"
+    override val swipeFavoriteLabel: String = "Любимый"
+    override val settingsVisualizerTitle: String = "Визуализатор волн в плеере"
+    override val settingsVisualizerSub: String = "Живые звуковые волны прямо в кривой перемотки трека"
+    override val settingsVisualizerStyleTitle: String = "Стиль визуализатора"
+    override val vizStyleWave: String = "Волны"
+    override val vizStyleBars: String = "Эквалайзер"
+    override val vizStyleAurora: String = "Сияние"
+    override val settingsMotionBlurTitle: String = "Размытие в движении"
+    override val settingsMotionBlurSub: String = "Мягкий кинематографичный блюр при смене вкладок и жестах (Android 12+)"
+    override val storageTotalUsedLabel: String = "Занято данными Волны"
+    override val storageOfflineAudioLabel: String = "Офлайн-треки"
+    override val storageBundledAudioLabel: String = "Демо-коллекция"
+    override val storageCoverCacheLabel: String = "Кэш обложек"
+    override val storageDatabaseLabel: String = "Индекс и БД"
+    override val storageClearCoversBtn: String = "Кэш обложек"
+    override val storageClearCoversConfirmTitle: String = "Очистить кэш обложек?"
+    override val storageClearCoversConfirmMsg: String = "Миниатюры обложек будут удалены из кэша и загрузятся заново при просмотре."
+    override val storageTracksCountLabel: String = "файлов"
+    override val aboutInteractiveShapesHint: String = "Нажмите на любую фигуру, чтобы она изменила форму"
+    override val aboutArchitectureTitle: String = "Архитектура и технологии"
+    override val onboardingCapabilitiesTitle: String = "Что умеет Волна прямо сейчас"
+    override val onboardingCap1Title: String = "Hi-Res движок и 64-bit DSP"
+    override val onboardingCap1Sub: String = "FLAC, WAV, OPUS, OGG, MP3, 5-полосный эквалайзер, профили наушников и LRC-тексты."
+    override val onboardingCap2Title: String = "Умная медиатека и миксы"
+    override val onboardingCap2Sub: String = "Автопоиск папок, теги, Итоги года, свайп-жесты и гибкий дизайн Material 3 Expressive."
+    override val onboardingLimitationsTitle: String = "Особенности Spotify и прав"
+    override val onboardingLim1Text: String = "Spotify требует ваш Client ID из Spotify Developer Dashboard. Без входа вся локальная музыка работает без ограничений."
+    override val onboardingLim2Text: String = "Офлайн-загрузка потоков Spotify доступна только для треков с открытым preview или ваших локальных файлов."
+    override val onboardingSpotifyGuideTitle: String = "Как получить Spotify Client ID за 1 минуту"
+    override val onboardingSpotifyStep1: String = "1. Откройте developer.spotify.com/dashboard и нажмите Create app."
+    override val onboardingSpotifyStep2: String = "2. В поле Redirect URI добавьте точно: volna://spotify-callback"
+    override val onboardingSpotifyStep3: String = "3. Скопируйте Client ID из настроек приложения и вставьте в поле ниже."
+    override val onboardingCopyRedirectBtn: String = "Скопировать URI"
+    override val onboardingCopiedToast: String = "Скопировано: volna://spotify-callback"
+    override val onboardingNextBtn: String = "Далее"
+    override val onboardingBackBtn: String = "Назад"
+    override val onboardingPageWelcomeLabel: String = "Знакомство"
+    override val onboardingPageLocalLabel: String = "Медиатека"
+    override val onboardingPageSpotifyLabel: String = "Spotify"
+    override val onboardingPageReadyLabel: String = "Звук"
+    override val profileEditBtn: String = "Изменить"
+    override val profileEditTitle: String = "Редактировать профиль"
+    override val profileNameLabel: String = "Ваше имя"
+    override val profileNameHint: String = "Например: Алексей"
+    override val profilePickPhotoBtn: String = "Выбрать фото"
+    override val profileRemovePhotoBtn: String = "Удалить фото"
+    override val profileSaveBtn: String = "Сохранить"
+    override val profileSavedToast: String = "Профиль обновлён"
 }
 
 object EnglishStrings : AppStrings {
@@ -1615,6 +1832,112 @@ object EnglishStrings : AppStrings {
     override val settingsSecBehaviorControls: String = "Gestures, Screen & Feedback"
     override val wrappedPillTitle: String = "Year Wrapped"
     override val dailyMixShuffleCd: String = "Shuffle daily mix"
+    override val addBtn: String = "Add"
+    override val versionBetaBadge: String = "Beta"
+    override val settingsPlaylistCoverZoomTitle: String = "Scale playlist artwork on pause"
+    override val settingsPlaylistCoverZoomSub: String = "Smoothly shrink playlist cover while music is paused"
+    override val spotifyEnterClientIdTitle: String = "Connect Spotify"
+    override val spotifySaveAndConnectBtn: String = "Save & Connect"
+    override val capabilitiesDacLabel: String = "Max DAC Rate"
+    override val capabilitiesLowLatencyLabel: String = "Low-Latency"
+    override val storageStatusLabel: String = "Cached streams & offline files"
+    override val aboutEngineTitle: String = "Playback Engine"
+    override val aboutChannelLabel: String = "Release Channel"
+    override val aboutFormatsTitle: String = "Supported Containers"
+    override val settingsScanDeviceBtn: String = "Scan device audio"
+    override val lyricsFindOnlineBtn: String = "Find lyrics"
+    override val lyricsSearchingOnline: String = "Searching..."
+    override val lyricsOnlineNotFound: String = "Lyrics not found online"
+    override val lyricsOnlineFound: String = "Lyrics loaded online"
+    override val btSheetDeviceTitle: String = "Audio Output & Buds"
+    override val btSheetCodecLabel: String = "Output path"
+    override val btSheetBatteryTitle: String = "Battery status"
+    override val btSheetProfileCardTitle: String = "Device Sound Profile"
+    override val btSheetNoProfileHint: String = "Save an EQ curve to auto-apply whenever this device connects"
+    override val btSheetOpenEqBtn: String = "Equalizer"
+    override val btSheetOpenSettingsBtn: String = "Bluetooth Settings"
+    override val btSheetRefreshBtn: String = "Refresh"
+
+    override val confirmDeleteBtn: String = "Delete"
+    override val confirmClearBtn: String = "Clear"
+    override val confirmResetBtn: String = "Reset"
+    override val confirmRemoveBtn: String = "Remove"
+    override val deleteTrackConfirmTitle: String = "Delete this track?"
+    override val deleteTrackConfirmMsg: String = "This track will be removed from your Volna library and offline cache."
+    override val deleteBatchConfirmTitle: String = "Delete selected tracks?"
+    override val deleteBatchConfirmMsg: String = "All selected tracks will be removed from your Volna collection."
+    override val deletePlaylistConfirmTitle: String = "Delete playlist?"
+    override val deletePlaylistConfirmMsg: String = "This playlist will be permanently deleted. Your audio files stay safe."
+    override val clearQueueConfirmTitle: String = "Clear upcoming queue?"
+    override val clearQueueConfirmMsg: String = "All queued tracks after the current song will be removed."
+    override val clearCacheConfirmTitle: String = "Clear offline cache?"
+    override val clearCacheConfirmMsg: String = "Cached streams and offline copies will be removed from storage."
+    override val clearHistoryConfirmTitle: String = "Clear search history?"
+    override val clearHistoryConfirmMsg: String = "Recent search chips will be cleared without removing any tracks."
+    override val resetDspConfirmTitle: String = "Reset EQ & DSP?"
+    override val resetDspConfirmMsg: String = "Equalizer bands, L/R balance, bass boost, and loudness will return to flat."
+    override val purgeDemoConfirmTitle: String = "Delete built-in demo tracks?"
+    override val purgeDemoConfirmMsg: String = "Preloaded demonstration tracks will be removed from your library."
+    override val removeFolderConfirmTitle: String = "Stop watching folder?"
+    override val removeFolderConfirmMsg: String = "Volna will no longer auto-scan new audio files from this folder."
+    override val deleteEqProfileConfirmTitle: String = "Delete device profile?"
+    override val deleteEqProfileConfirmMsg: String = "Saved equalizer settings for this audio output will be removed."
+    override val toastEqChanged: String = "Audio & EQ updated"
+    override val toastSettingUpdated: String = "Preference saved"
+    override val toastThemeUpdated: String = "Appearance updated"
+    override val toastProfileRemoved: String = "Device profile removed"
+    override val toastFolderRemoved: String = "Folder removed from auto-scan"
+    override val toastQueueCleared: String = "Upcoming queue cleared"
+    override val undoBtn: String = "Undo"
+    override val swipeQueueNextLabel: String = "Play next"
+    override val swipeFavoriteLabel: String = "Favorite"
+    override val settingsVisualizerTitle: String = "Player Audio Visualizer"
+    override val settingsVisualizerSub: String = "Live audio-reactive waves integrated right into the seekbar"
+    override val settingsVisualizerStyleTitle: String = "Visualizer Style"
+    override val vizStyleWave: String = "Waves"
+    override val vizStyleBars: String = "Spectrum"
+    override val vizStyleAurora: String = "Aurora"
+    override val settingsMotionBlurTitle: String = "Motion Blur Transitions"
+    override val settingsMotionBlurSub: String = "Subtle cinematic blur during screen switches and gestures (Android 12+)"
+    override val storageTotalUsedLabel: String = "Used by Volna"
+    override val storageOfflineAudioLabel: String = "Offline Audio"
+    override val storageBundledAudioLabel: String = "Demo Audio"
+    override val storageCoverCacheLabel: String = "Cover Cache"
+    override val storageDatabaseLabel: String = "Library DB"
+    override val storageClearCoversBtn: String = "Clear Covers"
+    override val storageClearCoversConfirmTitle: String = "Clear artwork cache?"
+    override val storageClearCoversConfirmMsg: String = "Cached album thumbnails will be removed and reloaded automatically as needed."
+    override val storageTracksCountLabel: String = "files"
+    override val aboutInteractiveShapesHint: String = "Tap any expressive shape to morph it"
+    override val aboutArchitectureTitle: String = "Architecture & Stack"
+    override val onboardingCapabilitiesTitle: String = "What Volna Can Do"
+    override val onboardingCap1Title: String = "Hi-Res Engine & 64-bit DSP"
+    override val onboardingCap1Sub: String = "FLAC, WAV, OPUS, OGG, MP3, 5-band EQ, Bluetooth profiles, and synced .lrc lyrics."
+    override val onboardingCap2Title: String = "Smart Library & Expressive UI"
+    override val onboardingCap2Sub: String = "Watched folders, batch tag editing, Wrapped recap, and fluid Material 3 Expressive motion."
+    override val onboardingLimitationsTitle: String = "Spotify & Access Notes"
+    override val onboardingLim1Text: String = "Spotify login requires your own Developer Client ID via OAuth PKCE. Local Hi-Res playback works 100% offline."
+    override val onboardingLim2Text: String = "Offline downloads apply to your local files and Spotify tracks that provide an audio stream preview."
+    override val onboardingSpotifyGuideTitle: String = "1-Minute Spotify Client ID Setup"
+    override val onboardingSpotifyStep1: String = "1. Open developer.spotify.com/dashboard and choose Create app."
+    override val onboardingSpotifyStep2: String = "2. Set Redirect URI to exact value: volna://spotify-callback"
+    override val onboardingSpotifyStep3: String = "3. Copy the generated Client ID and paste it below."
+    override val onboardingCopyRedirectBtn: String = "Copy URI"
+    override val onboardingCopiedToast: String = "Copied: volna://spotify-callback"
+    override val onboardingNextBtn: String = "Next"
+    override val onboardingBackBtn: String = "Back"
+    override val onboardingPageWelcomeLabel: String = "Welcome"
+    override val onboardingPageLocalLabel: String = "Library"
+    override val onboardingPageSpotifyLabel: String = "Spotify"
+    override val onboardingPageReadyLabel: String = "Sound"
+    override val profileEditBtn: String = "Edit"
+    override val profileEditTitle: String = "Edit Profile"
+    override val profileNameLabel: String = "Display Name"
+    override val profileNameHint: String = "e.g. Alex"
+    override val profilePickPhotoBtn: String = "Choose Photo"
+    override val profileRemovePhotoBtn: String = "Remove Photo"
+    override val profileSaveBtn: String = "Save"
+    override val profileSavedToast: String = "Profile updated"
 }
 
 fun resolveAppStrings(languagePref: String): AppStrings {

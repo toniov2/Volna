@@ -21,6 +21,7 @@ import com.example.data.model.Playlist
 import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
 import com.example.data.model.TrackSource
+import com.example.data.remote.LrclibLyricsFetcher
 import com.example.data.remote.SpotifyAuthApi
 import com.example.data.remote.SpotifyPkceHelper
 import com.example.data.remote.SpotifyTrackDto
@@ -93,6 +94,7 @@ class MusicRepository private constructor(appContext: Context) {
     private val seeder by lazy { BundledAudioSeeder(context, dao) }
     private val localImporter by lazy { LocalAudioImporter(context) }
     private val downloader by lazy { OfflineAudioDownloader(context, okHttpClient, dao) }
+    private val lrclibFetcher by lazy { LrclibLyricsFetcher(okHttpClient) }
 
     val allTracksFlow: Flow<List<Track>> by lazy {
         dao.observeAllTracks().map { list -> list.map { it.toDomain() } }
@@ -202,6 +204,21 @@ class MusicRepository private constructor(appContext: Context) {
         dao.updateLyrics(trackId, lyrics?.trim()?.takeIf { it.isNotBlank() })
     }
 
+    suspend fun fetchAndSaveOnlineLyrics(track: Track): String? = withContext(Dispatchers.IO) {
+        val found = lrclibFetcher.fetchLyrics(
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationMs = track.durationMs
+        )
+        if (!found.isNullOrBlank()) {
+            dao.updateLyrics(track.id, found)
+            found
+        } else {
+            null
+        }
+    }
+
     suspend fun updateTrackMetadata(
         trackId: String,
         title: String,
@@ -248,6 +265,24 @@ class MusicRepository private constructor(appContext: Context) {
         }.getOrNull()
     }
 
+    suspend fun copyProfileAvatarFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val avatarDir = File(context.filesDir, "profile_avatar").apply { mkdirs() }
+            avatarDir.listFiles()?.forEach { runCatching { it.delete() } }
+            val dest = File(avatarDir, "avatar_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (dest.exists() && dest.length() > 0L) Uri.fromFile(dest).toString() else null
+        }.getOrNull()
+    }
+
+    suspend fun deleteCustomAvatarFiles() = withContext(Dispatchers.IO) {
+        runCatching {
+            File(context.filesDir, "profile_avatar").deleteRecursively()
+        }
+    }
+
     suspend fun setLikedBatch(trackIds: List<String>, liked: Boolean) {
         if (trackIds.isEmpty()) return
         dao.setLikedBatch(trackIds, liked)
@@ -262,7 +297,7 @@ class MusicRepository private constructor(appContext: Context) {
         if (uris.isEmpty()) return 0
         val entities = localImporter.importAudioUris(uris)
         if (entities.isNotEmpty()) {
-            dao.upsertTracks(entities)
+            entities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
         }
         return entities.size
     }
@@ -278,9 +313,28 @@ class MusicRepository private constructor(appContext: Context) {
             scanLrcSidecars = settings.autoScanLrcEnabled
         )
         if (entities.isNotEmpty()) {
-            dao.upsertTracks(entities)
+            entities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
         }
         return entities.size
+    }
+
+    suspend fun scanDeviceMediaStore(): Int = withContext(Dispatchers.IO) {
+        val settings = prefs.settingsFlow.first()
+        val existing = dao.getExistingLocalStreamUris().toHashSet()
+        val minDurationMs = if (settings.hideShortTracksEnabled) {
+            settings.minTrackDurationSec.coerceAtLeast(1) * 1000L
+        } else {
+            5_000L
+        }
+        val entities = localImporter.scanDeviceMediaStore(
+            existingUris = existing,
+            excludedFolderHints = settings.excludedFolderHints,
+            minDurationMs = minDurationMs
+        )
+        if (entities.isNotEmpty()) {
+            entities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
+        }
+        entities.size
     }
 
     suspend fun rescanWatchedFolders(): Int = withContext(Dispatchers.IO) {
@@ -299,7 +353,7 @@ class MusicRepository private constructor(appContext: Context) {
                 )
             }.getOrDefault(emptyList())
             if (added.isNotEmpty()) {
-                dao.upsertTracks(added)
+                added.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
                 added.forEach { it.streamUri?.let(existing::add) }
                 totalAdded += added.size
             }
@@ -481,10 +535,43 @@ class MusicRepository private constructor(appContext: Context) {
 
     suspend fun removeOfflineCopy(trackId: String) = downloader.removeOfflineCopy(trackId)
 
+    private fun directoryBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
     suspend fun getOfflineStorageBytes(): Long = withContext(Dispatchers.IO) {
-        val bundled = File(context.filesDir, "bundled_audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        val offline = File(context.filesDir, "offline_audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        bundled + offline
+        directoryBytes(File(context.filesDir, "bundled_audio")) +
+            directoryBytes(File(context.filesDir, "offline_audio"))
+    }
+
+    suspend fun getStorageBreakdown(): StorageBreakdown = withContext(Dispatchers.IO) {
+        val bundled = directoryBytes(File(context.filesDir, "bundled_audio"))
+        val offlineDir = File(context.filesDir, "offline_audio")
+        val offline = directoryBytes(offlineDir)
+        val offlineCount = offlineDir.listFiles()?.count { it.isFile } ?: 0
+        val coilCache = directoryBytes(File(context.cacheDir, "coil_cache")) +
+            directoryBytes(File(context.filesDir, "custom_covers"))
+        val dbFile = context.getDatabasePath("volna_music.db")
+        val dbWal = File(dbFile.path + "-wal")
+        val dbShm = File(dbFile.path + "-shm")
+        val dbBytes = (if (dbFile.exists()) dbFile.length() else 0L) +
+            (if (dbWal.exists()) dbWal.length() else 0L) +
+            (if (dbShm.exists()) dbShm.length() else 0L)
+        StorageBreakdown(
+            offlineAudioBytes = offline,
+            bundledAudioBytes = bundled,
+            coverCacheBytes = coilCache,
+            databaseBytes = dbBytes,
+            offlineFileCount = offlineCount
+        )
+    }
+
+    suspend fun clearCoverArtCache(): Long = withContext(Dispatchers.IO) {
+        val coilDir = File(context.cacheDir, "coil_cache")
+        val freed = directoryBytes(coilDir)
+        coilDir.deleteRecursively()
+        freed
     }
 
     suspend fun clearDownloadedSpotifyCache(): Int = withContext(Dispatchers.IO) {
@@ -567,19 +654,19 @@ class MusicRepository private constructor(appContext: Context) {
             )
 
             var syncedTracksCount = 0
-            val saved = spotifyWebApi.getSavedTracks(bearer)
-            val savedEntities = saved.items.mapNotNull { it.track?.toTrackEntity(isLiked = true) }
+            val saved = runCatching { spotifyWebApi.getSavedTracks(bearer) }.getOrNull()
+            val savedEntities = saved?.items.orEmpty().mapNotNull { it.track?.toTrackEntity(isLiked = true) }
             if (savedEntities.isNotEmpty()) {
-                dao.upsertTracks(savedEntities)
+                savedEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
                 syncedTracksCount += savedEntities.size
             }
 
-            val playlistsRes = spotifyWebApi.getUserPlaylists(bearer)
-            for (pl in playlistsRes.items) {
+            val playlistsRes = runCatching { spotifyWebApi.getUserPlaylists(bearer) }.getOrNull()
+            for (pl in playlistsRes?.items.orEmpty()) {
                 val plTracks = runCatching { spotifyWebApi.getPlaylistTracks(bearer, pl.id) }.getOrNull()
                 val trackEntities = plTracks?.items?.mapNotNull { it.track?.toTrackEntity(isLiked = false) }.orEmpty()
                 if (trackEntities.isNotEmpty()) {
-                    dao.upsertTracks(trackEntities)
+                    trackEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
                     syncedTracksCount += trackEntities.size
                 }
                 val plEntity = PlaylistEntity(
@@ -676,4 +763,16 @@ data class VolnaBackupPayload(
     val skipSilence: Boolean = false,
     val language: String = "ru"
 )
+
+data class StorageBreakdown(
+    val offlineAudioBytes: Long = 0L,
+    val bundledAudioBytes: Long = 0L,
+    val coverCacheBytes: Long = 0L,
+    val databaseBytes: Long = 0L,
+    val offlineFileCount: Int = 0
+) {
+    val totalBytes: Long
+        get() = offlineAudioBytes + bundledAudioBytes + coverCacheBytes + databaseBytes
+}
+
 

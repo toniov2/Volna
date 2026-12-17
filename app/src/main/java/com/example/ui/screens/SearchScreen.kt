@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -21,13 +27,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,11 +54,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +96,8 @@ fun SearchScreen(
     onDownloadTrack: (Track) -> Unit,
     onOpenTrackActions: (Track) -> Unit,
     modifier: Modifier = Modifier,
-    blurEnabled: Boolean = true
+    blurEnabled: Boolean = true,
+    onAddToQueueNext: (Track) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
     val focusManager = LocalFocusManager.current
@@ -97,7 +113,9 @@ fun SearchScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(bottom = bottomOverlayPadding + 12.dp)
     ) {
         item {
@@ -133,14 +151,10 @@ fun SearchScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                            alpha = if (blurEnabled) 0.84f else 1f
-                        ),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                            alpha = if (blurEnabled) 0.72f else 1f
-                        ),
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.14f)
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
@@ -152,13 +166,17 @@ fun SearchScreen(
         }
 
         // Quick Audio Format Filter Chips (FLAC, WAV, MP3, OGG, OPUS)
-        item {
+        item(contentType = "format_chips_row") {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 8.dp)
             ) {
-                items(formatQuickFilters) { fmt ->
+                items(
+                    items = formatQuickFilters,
+                    key = { it },
+                    contentType = { "format_chip" }
+                ) { fmt ->
                     val isSelected = query.equals(fmt, ignoreCase = true)
                     FilterChip(
                         selected = isSelected,
@@ -170,13 +188,17 @@ fun SearchScreen(
         }
 
         if (query.isBlank() && recentSearches.isNotEmpty()) {
-            item {
+            item(contentType = "recent_searches_row") {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
-                    items(recentSearches) { item ->
+                    items(
+                        items = recentSearches,
+                        key = { it },
+                        contentType = { "recent_chip" }
+                    ) { item ->
                         AssistChip(
                             onClick = { onQueryChange(item) },
                             label = { Text(item) },
@@ -248,6 +270,7 @@ fun SearchScreen(
                                 } else genre.title
 
                                 GenreExpressiveCard(
+                                    genreId = genre.id,
                                     title = localizedTitle,
                                     accentIndex = genre.accentIndex,
                                     onClick = { onQueryChange(genre.query) },
@@ -312,16 +335,22 @@ fun SearchScreen(
                 }
             }
         } else {
-            items(results, key = { it.id }) { track ->
+            itemsIndexed(
+                items = results,
+                key = { _, it -> it.id },
+                contentType = { _, _ -> "track_row" }
+            ) { idx, track ->
                 val isCurrent = playbackState.currentTrack?.id == track.id
                 TrackListRow(
                     track = track,
                     isCurrent = isCurrent,
                     isPlaying = isCurrent && playbackState.isPlaying,
+                    shape = com.example.ui.components.pixelGroupShape(idx, results.size),
                     onPlayClick = { onPlayTrack(track, results) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
                     onOpenActions = { onOpenTrackActions(track) },
+                    onAddToQueueNextClick = { onAddToQueueNext(track) },
                     modifier = Modifier.animateItem()
                 )
             }
@@ -331,13 +360,14 @@ fun SearchScreen(
 
 @Composable
 private fun GenreExpressiveCard(
+    genreId: String,
     title: String,
     accentIndex: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val (bg, fg, polygon) = when (accentIndex % 4) {
+    val (bg, fg, polygon) = when (accentIndex % 6) {
         0 -> Triple(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
@@ -346,45 +376,89 @@ private fun GenreExpressiveCard(
         1 -> Triple(
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
-            ExpressivePolygons.Clover4
+            ExpressivePolygons.Clover6
         )
         2 -> Triple(
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
-            ExpressivePolygons.SoftBurst10
+            ExpressivePolygons.Star8
         )
-        else -> Triple(
+        3 -> Triple(
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.primary,
-            ExpressivePolygons.RoundedHexagon
+            ExpressivePolygons.Scallop10
+        )
+        4 -> Triple(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+            ExpressivePolygons.PillStar
+        )
+        else -> Triple(
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+            ExpressivePolygons.Diamond8
         )
     }
+    val genreIcon = when (genreId) {
+        "g_ambient" -> Icons.Filled.Waves
+        "g_lofi" -> Icons.Filled.Headphones
+        "g_synth" -> Icons.Filled.GraphicEq
+        "g_acoustic" -> Icons.Filled.MusicNote
+        "g_electro" -> Icons.Filled.Bolt
+        "g_flac" -> Icons.Filled.HighQuality
+        else -> Icons.Filled.MusicNote
+    }
     val emblemShape = remember(polygon) { PolygonShape(polygon) }
+    val cardShape = remember { RoundedCornerShape(22.dp) }
+    val inf = rememberInfiniteTransition(label = "genreEmblem_$genreId")
+    val slowSpin by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 22000 + (accentIndex % 3) * 4000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "genreSpin_$genreId"
+    )
 
     Box(
         modifier = modifier
             .height(92.dp)
             .expressivePressBounce(interactionSource, pressedScale = 1.04f)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(cardShape)
             .background(bg)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(14.dp)
     ) {
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(64.dp)
+                .size(62.dp)
                 .align(Alignment.BottomEnd)
-                .offset(x = 18.dp, y = 18.dp)
-                .rotate(18f)
-                .clip(emblemShape)
-                .background(fg.copy(alpha = 0.16f))
-        )
+                .offset(x = 12.dp, y = 12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = slowSpin }
+                    .clip(emblemShape)
+                    .background(fg.copy(alpha = 0.17f))
+            )
+            Icon(
+                imageVector = genreIcon,
+                contentDescription = null,
+                tint = fg.copy(alpha = 0.88f),
+                modifier = Modifier.size(24.dp)
+            )
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = fg,
-            modifier = Modifier.align(Alignment.TopStart)
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(end = 36.dp)
         )
     }
 }

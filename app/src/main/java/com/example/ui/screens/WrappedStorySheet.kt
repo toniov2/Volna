@@ -2,10 +2,16 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,7 +21,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +69,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,8 +77,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -84,12 +98,15 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.VolnaWrappedSummary
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.expressivePressBounce
+import com.example.ui.components.pixelGroupShape
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
-private const val WRAPPED_SLIDE_COUNT = 5
+private const val WRAPPED_SLIDE_COUNT = 6
 private const val WRAPPED_SLIDE_DURATION_MS = 6500
 
 @Composable
@@ -128,29 +145,49 @@ fun WrappedStoryDialog(
     }
 
     fun goToSlide(index: Int) {
-        val clamped = index.coerceIn(0, WRAPPED_SLIDE_COUNT - 1)
-        currentSlide = clamped
+        currentSlide = index.coerceIn(0, WRAPPED_SLIDE_COUNT - 1)
     }
 
-    val gradientColors = remember(currentSlide) {
-        when (currentSlide) {
-            0 -> listOf(Color(0xFF0A2438), Color(0xFF0C4A47), Color(0xFF10131C))
-            1 -> listOf(Color(0xFF28133E), Color(0xFF4A1842), Color(0xFF10131C))
-            2 -> listOf(Color(0xFF132645), Color(0xFF194B5A), Color(0xFF10131C))
-            3 -> listOf(Color(0xFF10332C), Color(0xFF20543B), Color(0xFF10131C))
-            else -> listOf(Color(0xFF261C47), Color(0xFF0C3B4E), Color(0xFF10131C))
-        }
+    val targetTopColor = when (currentSlide) {
+        0 -> Color(0xFF0A2438)
+        1 -> Color(0xFF2B1242)
+        2 -> Color(0xFF122748)
+        3 -> Color(0xFF0E352D)
+        4 -> Color(0xFF331D15)
+        else -> Color(0xFF231947)
+    }
+    val targetMidColor = when (currentSlide) {
+        0 -> Color(0xFF0E504B)
+        1 -> Color(0xFF561B4A)
+        2 -> Color(0xFF195163)
+        3 -> Color(0xFF1E5C42)
+        4 -> Color(0xFF593320)
+        else -> Color(0xFF0D4258)
+    }
+    val targetAccent = when (currentSlide) {
+        0 -> Color(0xFF5CE5BE)
+        1 -> Color(0xFFF39AF8)
+        2 -> Color(0xFF7CD4FF)
+        3 -> Color(0xFF72F2A5)
+        4 -> Color(0xFFFFB673)
+        else -> Color(0xFFA6B8FF)
     }
 
-    val accentColor = remember(currentSlide) {
-        when (currentSlide) {
-            0 -> Color(0xFF5CE5BE)
-            1 -> Color(0xFFF39AF8)
-            2 -> Color(0xFF7CD4FF)
-            3 -> Color(0xFF72F2A5)
-            else -> Color(0xFFA6B8FF)
-        }
-    }
+    val topBg by animateColorAsState(targetTopColor, tween(420), label = "wrappedTopBg")
+    val midBg by animateColorAsState(targetMidColor, tween(420), label = "wrappedMidBg")
+    val accentColor by animateColorAsState(targetAccent, tween(360), label = "wrappedAccent")
+    val gradientColors = remember(topBg, midBg) { listOf(topBg, midBg, Color(0xFF0D1017)) }
+
+    val auraPulse = rememberInfiniteTransition(label = "wrappedAuraPulse")
+    val auraShift by auraPulse.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3800, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "auraScale"
+    )
 
     val dialogReveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -162,6 +199,8 @@ fun WrappedStoryDialog(
             )
         )
     }
+
+    val pixelEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -176,7 +215,7 @@ fun WrappedStoryDialog(
                 .graphicsLayer {
                     val p = dialogReveal.value
                     alpha = p.coerceIn(0f, 1f)
-                    translationY = (1f - p) * 140f
+                    translationY = (1f - p) * 120f
                     val s = 0.94f + 0.06f * p
                     scaleX = s
                     scaleY = s
@@ -187,8 +226,40 @@ fun WrappedStoryDialog(
                 .testTag("wrapped_story_dialog")
         ) {
             val containerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            var swipeDelta by remember { mutableFloatStateOf(0f) }
 
-            // Tap left third = prev, tap right two-thirds = next, hold = pause
+            // Subtle ambient reactive aura rings behind story slides
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width * 0.5f, size.height * 0.42f)
+                val baseR = minOf(size.width, size.height) * 0.36f * auraShift
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.20f),
+                            accentColor.copy(alpha = 0.05f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = baseR * 1.35f
+                    ),
+                    radius = baseR * 1.35f,
+                    center = center
+                )
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.10f),
+                    radius = baseR * 0.95f,
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.06f),
+                    radius = baseR * 1.28f,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+
+            // Tap left third = prev, tap right two-thirds = next, hold = pause, swipe = switch slides
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -212,6 +283,33 @@ fun WrappedStoryDialog(
                             }
                         )
                     }
+                    .pointerInput(currentSlide) {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                swipeDelta = 0f
+                                isPaused = true
+                            },
+                            onDragCancel = {
+                                swipeDelta = 0f
+                                isPaused = false
+                            },
+                            onDragEnd = {
+                                isPaused = false
+                                when {
+                                    swipeDelta < -85f -> {
+                                        if (currentSlide < WRAPPED_SLIDE_COUNT - 1) goToSlide(currentSlide + 1)
+                                    }
+                                    swipeDelta > 85f -> {
+                                        if (currentSlide > 0) goToSlide(currentSlide - 1)
+                                    }
+                                }
+                                swipeDelta = 0f
+                            },
+                            onHorizontalDrag = { _, dragAmount ->
+                                swipeDelta += dragAmount
+                            }
+                        )
+                    }
             )
 
             Column(
@@ -223,7 +321,7 @@ fun WrappedStoryDialog(
             ) {
                 // Top Story Progress Bars
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     repeat(WRAPPED_SLIDE_COUNT) { idx ->
@@ -311,18 +409,18 @@ fun WrappedStoryDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Animated Story Slide Body
                 AnimatedContent(
                     targetState = currentSlide,
                     transitionSpec = {
                         val forward = targetState >= initialState
-                        (slideInHorizontally(tween(320)) { if (forward) it / 4 else -it / 4 } +
-                            fadeIn(tween(280)) +
-                            scaleIn(initialScale = 0.96f, animationSpec = tween(300))) togetherWith
-                            (slideOutHorizontally(tween(240)) { if (forward) -it / 4 else it / 4 } +
-                                fadeOut(tween(200)))
+                        (slideInHorizontally(tween(300, easing = pixelEase)) { if (forward) it / 4 else -it / 4 } +
+                            fadeIn(tween(260)) +
+                            scaleIn(initialScale = 0.96f, animationSpec = tween(280, easing = pixelEase))) togetherWith
+                            (slideOutHorizontally(tween(220, easing = pixelEase)) { if (forward) -it / 4 else it / 4 } +
+                                fadeOut(tween(180)))
                     },
                     label = "wrappedSlide",
                     modifier = Modifier
@@ -347,6 +445,7 @@ fun WrappedStoryDialog(
                                 }
                             )
                             3 -> WrappedSoundDnaSlide(summary = summary, accent = accentColor)
+                            4 -> WrappedListeningRhythmSlide(summary = summary, accent = accentColor)
                             else -> WrappedPersonaShareSlide(
                                 summary = summary,
                                 accent = accentColor,
@@ -443,7 +542,7 @@ private fun WrappedOverviewSlide(summary: VolnaWrappedSummary, accent: Color) {
         label = "wrappedHeroScale"
     )
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -451,10 +550,23 @@ private fun WrappedOverviewSlide(summary: VolnaWrappedSummary, accent: Color) {
                 scaleY = heroScale
             }
     ) {
+        Surface(
+            shape = CircleShape,
+            color = accent.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+        ) {
+            Text(
+                text = if (strings.isEnglish) "YOUR SOUND YEAR" else "ТВОЙ ГОД В ЗВУКЕ",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+            )
+        }
         Text(
             text = "${summary.year}",
             style = MaterialTheme.typography.displayLarge.copy(
-                fontSize = 64.sp,
+                fontSize = 62.sp,
                 fontWeight = FontWeight.ExtraBold
             ),
             color = accent
@@ -477,22 +589,31 @@ private fun WrappedOverviewSlide(summary: VolnaWrappedSummary, accent: Color) {
                 color = Color.White.copy(alpha = 0.78f)
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 WrappedMetricCard(
                     value = summary.totalPlays.toString(),
                     label = strings.accountStatsPlays,
                     accent = accent,
+                    shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 8.dp, bottomEnd = 8.dp),
                     modifier = Modifier.weight(1f)
                 )
                 WrappedMetricCard(
                     value = summary.uniqueTracksCount.toString(),
                     label = strings.wrappedTracksDiscovered,
                     accent = accent,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                WrappedMetricCard(
+                    value = "${summary.losslessPercent}%",
+                    label = summary.topFormat,
+                    accent = accent,
+                    shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 22.dp, bottomEnd = 22.dp),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -509,12 +630,18 @@ private fun WrappedTopArtistSlide(summary: VolnaWrappedSummary, accent: Color) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            text = strings.wrappedTopArtistLabel,
-            style = MaterialTheme.typography.titleMedium,
-            color = accent,
-            fontWeight = FontWeight.Bold
-        )
+        Surface(
+            shape = CircleShape,
+            color = accent.copy(alpha = 0.16f)
+        ) {
+            Text(
+                text = strings.wrappedTopArtistLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+            )
+        }
 
         if (artist == null) {
             Text(
@@ -524,13 +651,20 @@ private fun WrappedTopArtistSlide(summary: VolnaWrappedSummary, accent: Color) {
                 textAlign = TextAlign.Center
             )
         } else {
-            TrackArtwork(
-                artworkResName = artist.artworkResName,
-                artworkUrl = artist.artworkUrl,
-                contentDescription = artist.artist,
-                shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 12f) },
-                modifier = Modifier.size(190.dp)
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Surface(
+                    shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 24f) },
+                    color = accent.copy(alpha = 0.22f),
+                    modifier = Modifier.size(214.dp)
+                ) {}
+                TrackArtwork(
+                    artworkResName = artist.artworkResName,
+                    artworkUrl = artist.artworkUrl,
+                    contentDescription = artist.artist,
+                    shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 12f) },
+                    modifier = Modifier.size(192.dp)
+                )
+            }
             Text(
                 text = artist.artist,
                 style = MaterialTheme.typography.headlineLarge,
@@ -539,15 +673,16 @@ private fun WrappedTopArtistSlide(summary: VolnaWrappedSummary, accent: Color) {
                 textAlign = TextAlign.Center
             )
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color.White.copy(alpha = 0.12f)
+                shape = RoundedCornerShape(22.dp),
+                color = Color.White.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
             ) {
                 Text(
                     text = "${formatWrappedDuration(artist.totalMs, strings.isEnglish)} • ${artist.playCount} ${strings.playsCountSuffix}",
                     style = MaterialTheme.typography.titleSmall,
                     color = accent,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                 )
             }
         }
@@ -562,7 +697,7 @@ private fun WrappedTopTracksSlide(
 ) {
     val strings = rememberAppStrings()
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
@@ -571,7 +706,12 @@ private fun WrappedTopTracksSlide(
             fontWeight = FontWeight.ExtraBold,
             color = Color.White
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (strings.isEnglish) "Tap any track to play it right away" else "Нажми на трек, чтобы включить его",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.68f)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
 
         if (summary.topTracks.isEmpty()) {
             Text(
@@ -580,17 +720,18 @@ private fun WrappedTopTracksSlide(
                 color = Color.White.copy(alpha = 0.8f)
             )
         } else {
+            val count = summary.topTracks.size
             summary.topTracks.forEachIndexed { idx, item ->
                 Surface(
                     onClick = { onPlayTrackById(item.trackId) },
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.White.copy(alpha = if (idx == 0) 0.16f else 0.09f),
-                    border = if (idx == 0) BorderStroke(1.dp, accent.copy(alpha = 0.55f)) else null,
+                    shape = pixelGroupShape(idx, count),
+                    color = Color.White.copy(alpha = if (idx == 0) 0.18f else 0.10f),
+                    border = if (idx == 0) BorderStroke(1.dp, accent.copy(alpha = 0.6f)) else null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
                     ) {
                         Text(
                             text = "#${idx + 1}",
@@ -604,7 +745,7 @@ private fun WrappedTopTracksSlide(
                             artworkUrl = item.artworkUrl,
                             contentDescription = item.title,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(48.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -624,12 +765,18 @@ private fun WrappedTopTracksSlide(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = "${item.playCount}×",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = accent
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = accent.copy(alpha = if (idx == 0) 0.25f else 0.14f)
+                        ) {
+                            Text(
+                                text = "${item.playCount}×",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -640,8 +787,13 @@ private fun WrappedTopTracksSlide(
 @Composable
 private fun WrappedSoundDnaSlide(summary: VolnaWrappedSummary, accent: Color) {
     val strings = rememberAppStrings()
+    val gaugeAnim by animateFloatAsState(
+        targetValue = (summary.losslessPercent / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(900, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+        label = "wrappedLosslessGauge"
+    )
     Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
@@ -651,22 +803,74 @@ private fun WrappedSoundDnaSlide(summary: VolnaWrappedSummary, accent: Color) {
             color = Color.White
         )
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Audiophile Circular Gauge Card + Format Card
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.White.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            WrappedMetricCard(
-                value = "${summary.losslessPercent}%",
-                label = strings.statsLosslessShare,
-                accent = accent,
-                modifier = Modifier.weight(1f)
-            )
-            WrappedMetricCard(
-                value = summary.topFormat,
-                label = strings.accountStatsFormat,
-                accent = accent,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(86.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 8.dp.toPx()
+                        val pad = stroke / 2f
+                        val sz = Size(size.width - stroke, size.height - stroke)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.14f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = sz,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = accent,
+                            startAngle = -90f,
+                            sweepAngle = 360f * gaugeAnim,
+                            useCenter = false,
+                            topLeft = Offset(pad, pad),
+                            size = sz,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
+                    Text(
+                        text = "${summary.losslessPercent}%",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accent
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = strings.statsLosslessShare,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "${strings.accountStatsFormat}: ${summary.topFormat}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent
+                    )
+                    Text(
+                        text = if (strings.isEnglish) "High-resolution acoustic clarity"
+                        else "Высокое разрешение и чистая сцена",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+            }
         }
 
         if (summary.topGenres.isNotEmpty()) {
@@ -712,35 +916,115 @@ private fun WrappedSoundDnaSlide(summary: VolnaWrappedSummary, accent: Color) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WrappedListeningRhythmSlide(summary: VolnaWrappedSummary, accent: Color) {
+    val strings = rememberAppStrings()
+    val peakHour = summary.peakHour.coerceIn(0, 23)
+    val timeMoodTitle = remember(peakHour, strings.isEnglish) {
+        when (peakHour) {
+            in 5..11 -> if (strings.isEnglish) "Morning Energy" else "Утренний импульс"
+            in 12..17 -> if (strings.isEnglish) "Daytime Flow" else "Дневной поток"
+            in 18..22 -> if (strings.isEnglish) "Evening Vibe" else "Вечерняя волна"
+            else -> if (strings.isEnglish) "Midnight Sessions" else "Ночные сессии"
+        }
+    }
+    val hourlyCurve = remember(peakHour, summary.totalPlays) {
+        List(24) { h ->
+            val rawDist = abs(h - peakHour)
+            val wrapDist = minOf(rawDist, 24 - rawDist).toFloat()
+            val gauss = exp(-(wrapDist * wrapDist) / 14f)
+            val secondary = if (summary.totalPlays > 5) 0.25f * exp(-((h - 14f) * (h - 14f)) / 24f) else 0f
+            (0.14f + gauss * 0.82f + secondary).coerceIn(0.12f, 1f)
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = strings.wrappedPeakTimeLabel,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White
+        )
 
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = Color.White.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(16.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Schedule,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(26.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = strings.wrappedPeakTimeLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.72f)
-                    )
-                    Text(
-                        text = "${strings.wrappedMonthName(summary.peakMonth)} • %02d:00".format(summary.peakHour),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Text(
+                            text = timeMoodTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accent
+                        )
+                        Text(
+                            text = "${strings.wrappedMonthName(summary.peakMonth)} • %02d:00".format(peakHour),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.82f)
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.20f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.padding(10.dp).size(22.dp)
+                        )
+                    }
+                }
+
+                // 24-Hour Wave Rhythm Bars
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                ) {
+                    val count = hourlyCurve.size
+                    val barW = (size.width / (count * 1.45f)).coerceAtLeast(3.dp.toPx())
+                    val gap = (size.width - barW * count) / (count - 1).coerceAtLeast(1)
+                    hourlyCurve.forEachIndexed { h, amp ->
+                        val isPeak = h == peakHour || abs(h - peakHour) == 1
+                        val hPx = size.height * amp
+                        val x = h * (barW + gap)
+                        drawRoundRect(
+                            color = if (h == peakHour) accent else if (isPeak) accent.copy(alpha = 0.72f)
+                            else Color.White.copy(alpha = 0.28f),
+                            topLeft = Offset(x, size.height - hPx),
+                            size = Size(barW, hPx),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("00:00", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+                    Text("06:00", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+                    Text("12:00", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+                    Text("18:00", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+                    Text("23:00", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
                 }
             }
         }
@@ -763,7 +1047,7 @@ private fun WrappedPersonaShareSlide(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
@@ -776,14 +1060,15 @@ private fun WrappedPersonaShareSlide(
         Surface(
             shape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 18f) },
             color = accent.copy(alpha = 0.22f),
-            modifier = Modifier.size(124.dp)
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+            modifier = Modifier.size(116.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = personaIcon,
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(54.dp)
+                    modifier = Modifier.size(50.dp)
                 )
             }
         }
@@ -804,7 +1089,28 @@ private fun WrappedPersonaShareSlide(
             modifier = Modifier.padding(horizontal = 12.dp)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        // Compact Recap Summary Strip before Share
+        if (summary.hasActivity) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                WrappedMetricCard(
+                    value = formatWrappedDuration(summary.totalListeningMs, strings.isEnglish),
+                    label = strings.accountStatsTime,
+                    accent = accent,
+                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                WrappedMetricCard(
+                    value = summary.topArtist?.artist ?: summary.topFormat,
+                    label = strings.wrappedTopArtistLabel,
+                    accent = accent,
+                    shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
 
         Button(
             onClick = onShare,
@@ -834,30 +1140,31 @@ private fun WrappedMetricCard(
     value: String,
     label: String,
     accent: Color,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp),
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = shape,
         color = Color.White.copy(alpha = 0.11f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
         modifier = modifier
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(vertical = 16.dp, horizontal = 10.dp)
+            modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp)
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.80f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

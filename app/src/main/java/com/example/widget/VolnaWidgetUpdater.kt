@@ -50,8 +50,34 @@ object VolnaWidgetUpdater {
 
     @Volatile
     private var lastWidgetPushAtMs = 0L
+    @Volatile
+    private var lastCachedTitle: String? = null
+    @Volatile
+    private var lastCachedPlaying: Boolean? = null
+    @Volatile
+    private var lastCachedLiked: Boolean? = null
+    @Volatile
+    private var cachedHasActiveWidgets: Boolean? = null
+    @Volatile
+    private var lastWidgetPresenceCheckMs = 0L
 
     private val roundedArtworkCache = object : LruCache<String, Bitmap>(12) {}
+
+    private fun hasActiveWidgets(context: Context, allowCache: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        val cached = cachedHasActiveWidgets
+        if (allowCache && cached != null && now - lastWidgetPresenceCheckMs < 10_000L) {
+            return cached
+        }
+        val manager = AppWidgetManager.getInstance(context)
+        val active = manager.getAppWidgetIds(ComponentName(context, VolnaWidgetProvider::class.java)).isNotEmpty() ||
+            manager.getAppWidgetIds(ComponentName(context, VolnaExpandedWidgetProvider::class.java)).isNotEmpty() ||
+            manager.getAppWidgetIds(ComponentName(context, VolnaSquareWidgetProvider::class.java)).isNotEmpty() ||
+            manager.getAppWidgetIds(ComponentName(context, VolnaMixWidgetProvider::class.java)).isNotEmpty()
+        cachedHasActiveWidgets = active
+        lastWidgetPresenceCheckMs = now
+        return active
+    }
 
     private fun buildRoundedArtworkBitmap(
         context: Context,
@@ -143,17 +169,36 @@ object VolnaWidgetUpdater {
         durationMs: Long = 0L,
         force: Boolean = true
     ) {
+        val now = System.currentTimeMillis()
+        if (!force && !hasActiveWidgets(context, allowCache = true)) {
+            return
+        }
+        if (!force &&
+            lastCachedPlaying != null &&
+            lastCachedTitle == title &&
+            lastCachedPlaying == isPlaying &&
+            lastCachedLiked == isLiked &&
+            now - lastWidgetPushAtMs < 1500L
+        ) {
+            return
+        }
+
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val prevTitle = prefs.getString(KEY_TITLE, null)
         val prevPlaying = prefs.getBoolean(KEY_IS_PLAYING, false)
         val prevLiked = prefs.getBoolean(KEY_IS_LIKED, false)
 
-        val now = System.currentTimeMillis()
         val metadataChanged = prevTitle != title || prevPlaying != isPlaying || prevLiked != isLiked
         if (!force && !metadataChanged && now - lastWidgetPushAtMs < 1500L) {
+            lastCachedTitle = title
+            lastCachedPlaying = isPlaying
+            lastCachedLiked = isLiked
             return
         }
         lastWidgetPushAtMs = now
+        lastCachedTitle = title
+        lastCachedPlaying = isPlaying
+        lastCachedLiked = isLiked
 
         prefs.edit {
             putString(KEY_TRACK_ID, trackId)
@@ -173,6 +218,7 @@ object VolnaWidgetUpdater {
     fun updateLikeIfCurrent(context: Context, trackId: String, isLiked: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getString(KEY_TRACK_ID, null) == trackId) {
+            lastCachedLiked = isLiked
             prefs.edit { putBoolean(KEY_IS_LIKED, isLiked) }
             refreshAllWidgetProviders(context)
         }
@@ -183,30 +229,38 @@ object VolnaWidgetUpdater {
 
     fun refreshAllWidgetProviders(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
+        var anyActive = false
 
         val pillIds = manager.getAppWidgetIds(ComponentName(context, VolnaWidgetProvider::class.java))
         if (pillIds.isNotEmpty()) {
+            anyActive = true
             val views = buildPillRemoteViews(context)
             pillIds.forEach { manager.updateAppWidget(it, views) }
         }
 
         val expandedIds = manager.getAppWidgetIds(ComponentName(context, VolnaExpandedWidgetProvider::class.java))
         if (expandedIds.isNotEmpty()) {
+            anyActive = true
             val views = buildExpandedRemoteViews(context)
             expandedIds.forEach { manager.updateAppWidget(it, views) }
         }
 
         val squareIds = manager.getAppWidgetIds(ComponentName(context, VolnaSquareWidgetProvider::class.java))
         if (squareIds.isNotEmpty()) {
+            anyActive = true
             val views = buildSquareRemoteViews(context)
             squareIds.forEach { manager.updateAppWidget(it, views) }
         }
 
         val mixIds = manager.getAppWidgetIds(ComponentName(context, VolnaMixWidgetProvider::class.java))
         if (mixIds.isNotEmpty()) {
+            anyActive = true
             val views = buildMixRemoteViews(context)
             mixIds.forEach { manager.updateAppWidget(it, views) }
         }
+
+        cachedHasActiveWidgets = anyActive
+        lastWidgetPresenceCheckMs = System.currentTimeMillis()
     }
 
     fun handleBroadcast(context: Context, intent: Intent) {

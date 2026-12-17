@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
+
 enum class TrackSource {
     BUNDLED,
     LOCAL_FILE,
@@ -43,6 +45,7 @@ enum class SmartMixType {
     NIGHT_CHILL
 }
 
+@Immutable
 data class Track(
     val id: String,
     val title: String,
@@ -71,12 +74,10 @@ data class Track(
         get() = downloadStatus == DownloadStatus.DOWNLOADED && !localCachePath.isNullOrBlank()
 
     val formatLabel: String
-        get() = buildString {
-            append(audioFormat)
-            if (bitrateKbps > 0) append(" • $bitrateKbps kbps")
-        }
+        get() = if (bitrateKbps > 0) "$audioFormat • $bitrateKbps kbps" else audioFormat
 }
 
+@Immutable
 data class Playlist(
     val id: String,
     val name: String,
@@ -88,6 +89,7 @@ data class Playlist(
     val createdAt: Long = 0L
 )
 
+@Immutable
 data class TrackBookmark(
     val id: String,
     val trackId: String,
@@ -95,6 +97,7 @@ data class TrackBookmark(
     val label: String
 )
 
+@Immutable
 data class AlbumGroup(
     val title: String,
     val artist: String,
@@ -103,6 +106,7 @@ data class AlbumGroup(
     val tracks: List<Track>
 )
 
+@Immutable
 data class ArtistGroup(
     val name: String,
     val artworkResName: String?,
@@ -110,12 +114,14 @@ data class ArtistGroup(
     val tracks: List<Track>
 )
 
+@Immutable
 data class FolderGroup(
     val name: String,
     val pathHint: String,
     val tracks: List<Track>
 )
 
+@Immutable
 data class SpotifyAuthState(
     val isConnected: Boolean = false,
     val userDisplayName: String? = null,
@@ -125,6 +131,7 @@ data class SpotifyAuthState(
     val isClientIdConfigured: Boolean = false
 )
 
+@Immutable
 data class GenreCategory(
     val id: String,
     val title: String,
@@ -132,6 +139,13 @@ data class GenreCategory(
     val accentIndex: Int
 )
 
+@Immutable
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
+@Immutable
 data class PlaybackUiState(
     val currentTrack: Track? = null,
     val queue: List<Track> = emptyList(),

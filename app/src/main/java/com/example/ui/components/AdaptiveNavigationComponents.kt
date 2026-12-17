@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -42,7 +43,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -107,20 +107,20 @@ fun FloatingPixelNavPill(
     val selectedIndex = items.indexOfFirst { it.qualifiedName == currentRoute }.coerceAtLeast(0)
     val slotBounds = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
     val activeSlot = slotBounds[selectedIndex]
-    val targetIndicatorX = with(density) { (activeSlot?.first ?: 0).toDp() }
+    val targetIndicatorXPx = (activeSlot?.first ?: 0).toFloat()
     val targetIndicatorW = with(density) { (activeSlot?.second ?: 0).toDp() }
 
-    val animIndicatorX by animateDpAsState(
-        targetValue = targetIndicatorX,
+    val animIndicatorXPx by animateFloatAsState(
+        targetValue = targetIndicatorXPx,
         animationSpec = if (animationsLevel == "minimal") {
             tween(120)
         } else {
             spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = 0.76f,
+                stiffness = 420f
             )
         },
-        label = "navPillIndicatorX"
+        label = "navPillIndicatorXPx"
     )
     val animIndicatorW by animateDpAsState(
         targetValue = targetIndicatorW,
@@ -129,7 +129,7 @@ fun FloatingPixelNavPill(
         } else {
             spring(
                 dampingRatio = 0.80f,
-                stiffness = Spring.StiffnessMediumLow
+                stiffness = 420f
             )
         },
         label = "navPillIndicatorW"
@@ -137,36 +137,35 @@ fun FloatingPixelNavPill(
 
     val pillHeight = if (compact) 44.dp else 50.dp
 
-    val pillAlpha = if (hasLiveBackdropBlur) glassOpacity.coerceIn(0.45f, 0.92f) else 0.96f
-    val pillBorder = if (hasLiveBackdropBlur) {
-        Color.White.copy(alpha = 0.24f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-    }
+    val pillBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
 
     Surface(
         shape = pillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = pillAlpha),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = if (hasLiveBackdropBlur) 0.dp else 6.dp,
+        shadowElevation = 6.dp,
         border = BorderStroke(
             width = 0.8.dp,
             color = pillBorder
         ),
         modifier = modifier
             .widthIn(min = 260.dp, max = 440.dp)
-            .onGloballyPositioned { coords ->
-                if (coords.isAttached && onPillBoundsInWindow != null) {
-                    val b = coords.boundsInRoot()
-                    hostView.getLocationInWindow(windowLoc)
-                    onPillBoundsInWindow.invoke(
-                        windowLoc[0] + b.left,
-                        windowLoc[1] + b.top,
-                        windowLoc[0] + b.right,
-                        windowLoc[1] + b.bottom
-                    )
-                }
-            }
+            .then(
+                if (hasLiveBackdropBlur && onPillBoundsInWindow != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            val b = coords.boundsInRoot()
+                            hostView.getLocationInWindow(windowLoc)
+                            onPillBoundsInWindow.invoke(
+                                windowLoc[0] + b.left,
+                                windowLoc[1] + b.top,
+                                windowLoc[0] + b.right,
+                                windowLoc[1] + b.bottom
+                            )
+                        }
+                    }
+                } else Modifier
+            )
             .testTag("floating_nav_pill")
     ) {
         Box(
@@ -175,11 +174,8 @@ fun FloatingPixelNavPill(
             if (activeSlot != null && animIndicatorW > 0.dp) {
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = with(density) { animIndicatorX.roundToPx() },
-                                y = 0
-                            )
+                        .graphicsLayer {
+                            translationX = animIndicatorXPx
                         }
                         .width(animIndicatorW)
                         .height(pillHeight)

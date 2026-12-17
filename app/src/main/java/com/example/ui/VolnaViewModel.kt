@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.MusicRepository
+import com.example.data.StorageBreakdown
 import com.example.data.local.DeviceEqProfile
 import com.example.data.local.VolnaSettingsState
 import com.example.data.local.parseDeviceEqProfilesJson
@@ -14,6 +15,7 @@ import com.example.data.model.FolderGroup
 import com.example.data.model.GenreCategory
 import com.example.data.model.LibraryFilter
 import com.example.data.model.LibrarySortMode
+import com.example.data.model.PlaybackProgress
 import com.example.data.model.PlaybackUiState
 import com.example.data.model.Playlist
 import com.example.data.model.SmartMixType
@@ -35,8 +37,11 @@ import com.example.player.BluetoothAudioMonitor
 import com.example.player.EqPreset
 import com.example.player.PlaybackControllerManager
 import com.example.player.VolnaStereoDspProcessor
+import com.example.ui.components.VolnaToastEvent
+import com.example.ui.components.VolnaToastKind
 import com.example.ui.i18n.resolveAppStrings
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -51,12 +56,15 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.Locale
 
 @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class VolnaViewModel(application: Application) : AndroidViewModel(application) {
@@ -84,13 +92,41 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSyncingSpotify = MutableStateFlow(false)
     val isSyncingSpotify: StateFlow<Boolean> = _isSyncingSpotify.asStateFlow()
 
+    private val _isSearchingLyrics = MutableStateFlow(false)
+    val isSearchingLyrics: StateFlow<Boolean> = _isSearchingLyrics.asStateFlow()
+    private val autoLyricsAttemptedIds = java.util.Collections.synchronizedSet(HashSet<String>())
+
     private val _offlineStorageBytes = MutableStateFlow(0L)
     val offlineStorageBytes: StateFlow<Long> = _offlineStorageBytes.asStateFlow()
 
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _storageBreakdown = MutableStateFlow(StorageBreakdown())
+    val storageBreakdown: StateFlow<StorageBreakdown> = _storageBreakdown.asStateFlow()
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
+    private val _toastEvents = MutableSharedFlow<VolnaToastEvent>(extraBufferCapacity = 16)
+    val toastEvents: SharedFlow<VolnaToastEvent> = _toastEvents.asSharedFlow()
+
+    private fun emitToast(
+        message: String,
+        kind: VolnaToastKind = VolnaToastKind.INFO,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null
+    ) {
+        _snackbarMessages.tryEmit(message)
+        _toastEvents.tryEmit(
+            VolnaToastEvent(
+                message = message,
+                kind = kind,
+                actionLabel = actionLabel,
+                onAction = onAction
+            )
+        )
+    }
+
     val playbackState: StateFlow<PlaybackUiState> = playerManager.uiState
+    val playbackProgress: StateFlow<PlaybackProgress> = playerManager.progress
     val audioEffectsState: StateFlow<AudioEffectsState> = AudioEffectsManager.state
     val audioMeter: StateFlow<AudioMeterSnapshot> = VolnaStereoDspProcessor.meter
 
@@ -102,7 +138,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     }
     val bluetoothDeviceInfo: StateFlow<BluetoothAudioDeviceInfo> = bluetoothMonitor.state
 
-    private val _audioCapabilities = MutableStateFlow(AudioCapabilitiesInspector.inspect(application))
+    private val _audioCapabilities = MutableStateFlow(AudioCapabilitiesReport())
     val audioCapabilities: StateFlow<AudioCapabilitiesReport> = _audioCapabilities.asStateFlow()
 
     private val _hasLoadedSettings = MutableStateFlow(false)
@@ -125,86 +161,131 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         false
     )
 
+    private data class VisibilityFilterConfig(
+        val hideBundledDemoTracks: Boolean,
+        val hideShortTracksEnabled: Boolean,
+        val minTrackDurationSec: Int,
+        val excludedFolderHints: Set<String>
+    )
+
+    private val visibilityConfigFlow: Flow<VisibilityFilterConfig> = settingsState
+        .map {
+            VisibilityFilterConfig(
+                hideBundledDemoTracks = it.hideBundledDemoTracks,
+                hideShortTracksEnabled = it.hideShortTracksEnabled,
+                minTrackDurationSec = it.minTrackDurationSec,
+                excludedFolderHints = it.excludedFolderHints
+            )
+        }
+        .distinctUntilChanged()
+
+    private val sortModeFlow: Flow<LibrarySortMode> = settingsState
+        .map { it.librarySortMode }
+        .distinctUntilChanged()
+
+    private val hideDemoTracksFlow: Flow<Boolean> = settingsState
+        .map { it.hideBundledDemoTracks }
+        .distinctUntilChanged()
+
+    private val minTracksPerAlbumFlow: Flow<Int> = settingsState
+        .map { it.minTracksPerAlbum }
+        .distinctUntilChanged()
+
+    private val totalListeningMsFlow: Flow<Long> = settingsState
+        .map { it.totalListeningMs }
+        .distinctUntilChanged()
+
     val allTracks: StateFlow<List<Track>> = combine(
         repository.allTracksFlow,
-        settingsState
-    ) { tracks, settings ->
-        applyUserVisibilityFilters(tracks, settings)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        visibilityConfigFlow
+    ) { tracks, config ->
+        applyUserVisibilityFilters(tracks, config)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val downloadedTracks: StateFlow<List<Track>> = combine(
         repository.downloadedTracksFlow,
-        settingsState
-    ) { tracks, settings ->
-        applyUserVisibilityFilters(tracks, settings)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        visibilityConfigFlow
+    ) { tracks, config ->
+        applyUserVisibilityFilters(tracks, config)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val likedTracks: StateFlow<List<Track>> = combine(
         repository.likedTracksFlow,
-        settingsState
-    ) { tracks, settings ->
-        applyUserVisibilityFilters(tracks, settings)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        visibilityConfigFlow
+    ) { tracks, config ->
+        applyUserVisibilityFilters(tracks, config)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentTracks: StateFlow<List<Track>> = combine(
         repository.recentTracksFlow,
-        settingsState
-    ) { tracks, settings ->
-        applyUserVisibilityFilters(tracks, settings)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        visibilityConfigFlow
+    ) { tracks, config ->
+        applyUserVisibilityFilters(tracks, config)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val mostPlayedTracks: StateFlow<List<Track>> = combine(
         repository.mostPlayedTracksFlow,
-        settingsState
-    ) { tracks, settings ->
-        applyUserVisibilityFilters(tracks, settings)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        visibilityConfigFlow
+    ) { tracks, config ->
+        applyUserVisibilityFilters(tracks, config)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val playlists: StateFlow<List<Playlist>> = combine(
         repository.playlistsFlow,
-        settingsState
-    ) { list, settings ->
-        if (settings.hideBundledDemoTracks) {
+        hideDemoTracksFlow
+    ) { list, hideDemo ->
+        if (hideDemo) {
             list.filter { it.isSpotifySynced || it.id.startsWith("pl_user_") }
         } else {
             list
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredHomeTracks: StateFlow<List<Track>> = combine(allTracks, _homeFilter) { tracks, filter ->
         applyFilter(tracks, filter)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val searchResults: StateFlow<List<Track>> = combine(
-        _searchQuery.flatMapLatest { q ->
-            if (q.isBlank()) repository.allTracksFlow else repository.searchLocalTracks(q)
-        },
+        allTracks,
         _spotifySearchResults,
         _searchFilter,
         _searchQuery,
-        settingsState
-    ) { localMatches, spotifyMatches, filter, query, settings ->
+        visibilityConfigFlow
+    ) { localTracks, spotifyMatches, filter, query, config ->
         val merged = if (query.isBlank()) {
-            localMatches
+            localTracks
         } else {
-            (localMatches + spotifyMatches).distinctBy { it.id }
+            val filteredLocal = localTracks.filter { matchesTrackQuery(it, query) }
+            val filteredSpotify = spotifyMatches.filter { matchesTrackQuery(it, query) }
+            (filteredLocal + filteredSpotify).distinctBy { it.id }
         }
-        applyFilter(applyUserVisibilityFilters(merged, settings), filter)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        applyFilter(applyUserVisibilityFilters(merged, config), filter)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val sortedAllTracks: StateFlow<List<Track>> = combine(allTracks, settingsState) { list, settings ->
-        applySortMode(list, settings.librarySortMode)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val sortedAllTracks: StateFlow<List<Track>> = combine(allTracks, sortModeFlow) { list, mode ->
+        applySortMode(list, mode)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val sortedLikedTracks: StateFlow<List<Track>> = combine(likedTracks, settingsState) { list, settings ->
-        applySortMode(list, settings.librarySortMode)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val sortedLikedTracks: StateFlow<List<Track>> = combine(likedTracks, sortModeFlow) { list, mode ->
+        applySortMode(list, mode)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val sortedDownloadedTracks: StateFlow<List<Track>> = combine(downloadedTracks, settingsState) { list, settings ->
-        applySortMode(list, settings.librarySortMode)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val sortedDownloadedTracks: StateFlow<List<Track>> = combine(downloadedTracks, sortModeFlow) { list, mode ->
+        applySortMode(list, mode)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val albumGroups: StateFlow<List<AlbumGroup>> = combine(sortedAllTracks, settingsState) { list, settings ->
+    val albumGroups: StateFlow<List<AlbumGroup>> = combine(sortedAllTracks, minTracksPerAlbumFlow) { list, minTracks ->
         list.groupBy { it.album.ifBlank { "Singles" } }
             .entries
             .map { (albumTitle, items) ->
@@ -217,9 +298,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                     tracks = items
                 )
             }
-            .filter { it.tracks.size >= settings.minTracksPerAlbum }
+            .filter { it.tracks.size >= minTracks }
             .sortedBy { it.title.lowercase() }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val artistGroups: StateFlow<List<ArtistGroup>> = sortedAllTracks.map { list ->
         list.groupBy { it.artist.ifBlank { "Unknown" } }
@@ -233,15 +315,18 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val folderGroups: StateFlow<List<FolderGroup>> = sortedAllTracks.map { list ->
         list.groupBy { track ->
             val raw = track.localCachePath ?: track.streamUri ?: ""
+            val decoded = runCatching { Uri.decode(raw) }.getOrDefault(raw)
             when {
                 track.sourceType == TrackSource.SPOTIFY -> "Spotify"
                 track.sourceType == TrackSource.BUNDLED -> "Volna Collection"
-                raw.contains("/") -> raw.substringBeforeLast('/').substringAfterLast('/').ifBlank { "Local" }
+                raw.startsWith("content://media/") -> "Память устройства"
+                decoded.contains("/") -> decoded.substringBeforeLast('/').substringAfterLast('/').ifBlank { "Local" }
                 else -> "Local Audio"
             }
         }.entries.map { (folderName, items) ->
@@ -251,7 +336,8 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 tracks = items
             )
         }.sortedBy { it.name.lowercase() }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val bookmarks: StateFlow<List<TrackBookmark>> = repository.prefs.bookmarksFlow.stateIn(
         viewModelScope,
@@ -270,22 +356,26 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     val wrappedSummary: StateFlow<VolnaWrappedSummary> = combine(
         repository.observeListeningLogsForYear(currentYear),
         allTracks,
-        settingsState
-    ) { logs, tracks, settings ->
+        totalListeningMsFlow
+    ) { logs, tracks, totalMs ->
         buildWrappedSummary(
             year = currentYear,
             currentMonthZeroBased = currentMonthZeroBased,
             logs = logs,
             tracks = tracks,
-            fallbackTotalListeningMs = settings.totalListeningMs
+            fallbackTotalListeningMs = totalMs
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), VolnaWrappedSummary())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), VolnaWrappedSummary())
 
     private val _isScanningFolders = MutableStateFlow(false)
     val isScanningFolders: StateFlow<Boolean> = _isScanningFolders.asStateFlow()
 
     val savedDeviceProfiles: StateFlow<Map<String, DeviceEqProfile>> = settingsState
-        .map { parseDeviceEqProfilesJson(it.deviceEqProfilesJson) }
+        .map { it.deviceEqProfilesJson }
+        .distinctUntilChanged()
+        .map { parseDeviceEqProfilesJson(it) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private var lastAutoAppliedDeviceName: String? = null
@@ -294,11 +384,12 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         bluetoothMonitor.start()
+        refreshAudioCapabilities()
         viewModelScope.launch(safeHandler) {
-            repository.ensureSeeded()
-            refreshOfflineStorageSize()
             val saved = repository.settingsFlow.first()
             _hasLoadedSettings.value = true
+            repository.ensureSeeded()
+            refreshOfflineStorageSize()
             val preset = runCatching { EqPreset.valueOf(saved.eqPresetName) }.getOrDefault(EqPreset.NORMAL)
             AudioEffectsManager.restorePersistedSettings(
                 eqEnabled = saved.eqEnabled,
@@ -312,7 +403,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 monoAudioEnabled = saved.monoAudioEnabled,
                 normalizeVolumeEnabled = saved.normalizeVolumeEnabled,
                 skipSilenceEnabled = saved.skipSilenceEnabled,
-                audioPitch = saved.audioPitch
+                audioPitch = saved.audioPitch,
+                bassBoostEnabled = saved.bassBoostEnabled,
+                bandLevelsMillibels = saved.eqBandLevelsMillibels
             )
             playerManager.setCrossfadeSeconds(saved.crossfadeSec)
             playerManager.setCrossfadeCurve(saved.crossfadeCurve)
@@ -321,12 +414,14 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             playerManager.updateSkipSilenceState(saved.skipSilenceEnabled)
             playerManager.updatePersistShuffleEnabled(saved.persistShuffleEnabled)
             playerManager.setPlaybackSpeed(saved.defaultPlaybackSpeed)
-            VolnaWidgetUpdater.updateAppearance(
-                context = getApplication(),
-                bgPreset = saved.widgetBgPreset,
-                opacity = saved.widgetOpacity,
-                accentPreset = saved.accentPalettePreset
-            )
+            withContext(Dispatchers.Default) {
+                VolnaWidgetUpdater.updateAppearance(
+                    context = getApplication(),
+                    bgPreset = saved.widgetBgPreset,
+                    opacity = saved.widgetOpacity,
+                    accentPreset = saved.accentPalettePreset
+                )
+            }
             if (saved.autoScanEnabled && saved.watchedFolderUris.isNotEmpty()) {
                 rescanWatchedFolders(showMessageIfZero = false)
             }
@@ -369,7 +464,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             .map { Triple(it.widgetBgPreset, it.widgetOpacity, it.accentPalettePreset) }
             .distinctUntilChanged()
             .onEach { (preset, opacity, accent) ->
-                VolnaWidgetUpdater.updateAppearance(getApplication(), preset, opacity, accent)
+                withContext(Dispatchers.Default) {
+                    VolnaWidgetUpdater.updateAppearance(getApplication(), preset, opacity, accent)
+                }
             }
             .launchIn(viewModelScope)
 
@@ -387,9 +484,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                     lastAutoAppliedDeviceName = deviceName
                     AudioEffectsManager.applyDeviceProfile(profile)
                     persistEffects()
-                    _snackbarMessages.tryEmit(
+                    emitToast(
                         if (strings().isEnglish) "Applied EQ profile for $deviceName"
-                        else "Применён профиль EQ для $deviceName"
+                        else "Применён профиль EQ для $deviceName",
+                        kind = VolnaToastKind.SUCCESS
                     )
                 }
             }
@@ -397,9 +495,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
         playerManager.playbackErrors
             .onEach { _ ->
-                _snackbarMessages.tryEmit(
+                emitToast(
                     if (strings().isEnglish) "Skipped unavailable audio track"
-                    else "Недоступный трек пропущен"
+                    else "Недоступный трек пропущен",
+                    kind = VolnaToastKind.WARNING
                 )
             }
             .launchIn(viewModelScope)
@@ -430,13 +529,20 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun connectMediaController() {
         playerManager.connect()
         bluetoothMonitor.refreshDeviceState(triggerAutoPlay = false)
-        refreshAudioCapabilities()
+        if (_audioCapabilities.value.outputDevices.isEmpty()) {
+            refreshAudioCapabilities()
+        }
     }
 
     fun disconnectMediaController() = playerManager.disconnect()
     fun refreshBluetoothState() = bluetoothMonitor.refreshDeviceState(triggerAutoPlay = false)
     fun refreshAudioCapabilities() {
-        _audioCapabilities.value = AudioCapabilitiesInspector.inspect(getApplication())
+        viewModelScope.launch(safeHandler) {
+            val inspected = withContext(Dispatchers.Default) {
+                AudioCapabilitiesInspector.inspect(getApplication())
+            }
+            _audioCapabilities.value = inspected
+        }
     }
 
     fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
@@ -475,9 +581,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playTrack(track: Track, contextList: List<Track>) {
         if (offlineOnlyMode.value && !track.isPlayableOffline) {
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Offline-only mode is on. Download the track first."
-                else "Включён режим «Только офлайн». Скачайте трек для воспроизведения."
+                else "Включён режим «Только офлайн». Скачайте трек для воспроизведения.",
+                kind = VolnaToastKind.WARNING
             )
             return
         }
@@ -487,9 +594,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playPlaylist(tracks: List<Track>, shuffled: Boolean = false) {
         if (tracks.isEmpty()) {
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "This playlist has no tracks yet"
-                else "В этом плейлисте пока нет треков"
+                else "В этом плейлисте пока нет треков",
+                kind = VolnaToastKind.WARNING
             )
             return
         }
@@ -500,18 +608,28 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun addToQueue(track: Track, playNext: Boolean) {
         playerManager.addToQueue(track, playNext)
         val en = strings().isEnglish
-        _snackbarMessages.tryEmit(
+        emitToast(
             if (playNext) {
                 if (en) "Playing “${track.title}” next" else "«${track.title}» сыграет следующим"
             } else {
                 if (en) "Added “${track.title}” to queue" else "«${track.title}» добавлен в очередь"
-            }
+            },
+            kind = VolnaToastKind.SUCCESS
         )
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = playerManager.moveQueueItem(fromIndex, toIndex)
-    fun clearQueueExceptCurrent() = playerManager.clearQueueExceptCurrent()
-    fun shuffleUpcomingQueue() = playerManager.shuffleUpcomingQueue()
+    fun clearQueueExceptCurrent() {
+        playerManager.clearQueueExceptCurrent()
+        emitToast(strings().toastQueueCleared, kind = VolnaToastKind.DELETE)
+    }
+    fun shuffleUpcomingQueue() {
+        playerManager.shuffleUpcomingQueue()
+        emitToast(
+            if (strings().isEnglish) "Upcoming queue shuffled" else "Очередь перемешана",
+            kind = VolnaToastKind.INFO
+        )
+    }
 
     fun saveQueueAsPlaylist(name: String) {
         val queueIds = playbackState.value.queue.map { it.id }
@@ -522,16 +640,17 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 description = if (strings().isEnglish) "Saved from play queue" else "Сохранено из очереди воспроизведения",
                 initialTrackIds = queueIds
             )
-            _snackbarMessages.tryEmit(strings().queueSavedSnackbar)
+            emitToast(strings().queueSavedSnackbar, kind = VolnaToastKind.SUCCESS)
         }
     }
 
     fun playOfflineCollection() {
         val offline = downloadedTracks.value
         if (offline.isEmpty()) {
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "No offline tracks yet — import files or a folder"
-                else "Офлайн-треков пока нет — добавьте файлы или папку"
+                else "Офлайн-треков пока нет — добавьте файлы или папку",
+                kind = VolnaToastKind.WARNING
             )
             return
         }
@@ -557,12 +676,13 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun setSleepTimer(minutes: Int?) {
         playerManager.setSleepTimerMinutes(minutes)
         val en = strings().isEnglish
-        _snackbarMessages.tryEmit(
+        emitToast(
             if (minutes == null) {
                 if (en) "Sleep timer disabled" else "Таймер сна отключён"
             } else {
                 if (en) "Sleep timer: $minutes min" else "Таймер сна: $minutes мин"
-            }
+            },
+            kind = if (minutes == null) VolnaToastKind.INFO else VolnaToastKind.SUCCESS
         )
     }
 
@@ -576,7 +696,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 loudnessEnabled = fx.loudnessEnabled,
                 loudnessGainMb = fx.loudnessGainMb,
                 virtualizerEnabled = fx.virtualizerEnabled,
-                virtualizerStrength = fx.virtualizerStrength
+                virtualizerStrength = fx.virtualizerStrength,
+                bassBoostEnabled = fx.bassBoostEnabled,
+                bandLevelsMillibels = fx.bandLevelsMillibels
             )
         }
     }
@@ -584,16 +706,24 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleEqEnabled(enabled: Boolean) {
         AudioEffectsManager.setEnabled(enabled)
         persistEffects()
+        emitToast(strings().toastEqChanged, kind = VolnaToastKind.INFO)
     }
 
     fun selectEqPreset(preset: EqPreset) {
         AudioEffectsManager.selectPreset(preset)
         persistEffects()
+        emitToast("${strings().toastEqChanged}: ${preset.name}", kind = VolnaToastKind.SUCCESS)
     }
 
     fun setEqBandLevel(bandIndex: Int, millibels: Int) {
         AudioEffectsManager.setBandLevel(bandIndex, millibels)
         persistEffects()
+    }
+
+    fun setBassBoostEnabled(enabled: Boolean) {
+        AudioEffectsManager.setBassBoostEnabled(enabled)
+        persistEffects()
+        emitToast(strings().toastEqChanged, kind = VolnaToastKind.INFO)
     }
 
     fun setBassBoost(strength: Int) {
@@ -604,6 +734,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun setLoudnessEnabled(enabled: Boolean) {
         AudioEffectsManager.setLoudnessEnabled(enabled)
         persistEffects()
+        emitToast(strings().toastEqChanged, kind = VolnaToastKind.INFO)
     }
 
     fun setLoudnessGain(gainMb: Int) {
@@ -614,6 +745,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun setVirtualizerEnabled(enabled: Boolean) {
         AudioEffectsManager.setVirtualizerEnabled(enabled)
         persistEffects()
+        emitToast(strings().toastEqChanged, kind = VolnaToastKind.INFO)
     }
 
     fun setVirtualizerStrength(strength: Int) {
@@ -630,17 +762,20 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun setMonoAudioEnabled(enabled: Boolean) {
         AudioEffectsManager.setMonoAudioEnabled(enabled)
         viewModelScope.launch(safeHandler) { repository.prefs.setMonoAudioEnabled(enabled) }
+        emitToast(strings().toastEqChanged, kind = VolnaToastKind.INFO)
     }
 
     fun setNormalizeVolumeEnabled(enabled: Boolean) {
         AudioEffectsManager.setNormalizeVolumeEnabled(enabled)
         viewModelScope.launch(safeHandler) { repository.prefs.setNormalizeVolumeEnabled(enabled) }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setSkipSilenceEnabled(enabled: Boolean) {
         AudioEffectsManager.setSkipSilenceEnabled(enabled)
         playerManager.updateSkipSilenceState(enabled)
         viewModelScope.launch(safeHandler) { repository.prefs.setSkipSilenceEnabled(enabled) }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setAudioPitch(pitch: Float) {
@@ -681,7 +816,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addBookmarkForCurrentTrack(customLabel: String? = null) {
         val track = playbackState.value.currentTrack ?: return
-        val posMs = playbackState.value.positionMs.coerceAtLeast(0L)
+        val posMs = playbackProgress.value.positionMs.coerceAtLeast(0L)
         val label = customLabel?.trim()?.takeIf { it.isNotBlank() }
             ?: "${strings().bookmarkLabelPrefix} ${com.example.ui.components.formatDuration(posMs)}"
         val bm = TrackBookmark(
@@ -692,29 +827,77 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch(safeHandler) {
             repository.prefs.addBookmark(bm)
-            _snackbarMessages.tryEmit(strings().bookmarkSavedMsg)
+            emitToast(strings().bookmarkSavedMsg, kind = VolnaToastKind.SUCCESS)
         }
     }
 
     fun removeBookmark(bookmarkId: String) {
         viewModelScope.launch(safeHandler) {
             repository.prefs.removeBookmark(bookmarkId)
+            emitToast(
+                if (strings().isEnglish) "Bookmark removed" else "Закладка удалена",
+                kind = VolnaToastKind.DELETE
+            )
         }
     }
 
     fun toggleLike(track: Track) {
+        val becomingLiked = !track.isLiked
         viewModelScope.launch(safeHandler) {
             repository.toggleLike(track.id, track.isLiked)
-            VolnaWidgetUpdater.updateLikeIfCurrent(getApplication(), track.id, !track.isLiked)
+            withContext(Dispatchers.Default) {
+                VolnaWidgetUpdater.updateLikeIfCurrent(getApplication(), track.id, becomingLiked)
+            }
+            emitToast(
+                if (becomingLiked) {
+                    if (strings().isEnglish) "Added “${track.title}” to Favorites" else "«${track.title}» в избранном"
+                } else {
+                    if (strings().isEnglish) "Removed “${track.title}” from Favorites" else "«${track.title}» убран из избранного"
+                },
+                kind = if (becomingLiked) VolnaToastKind.SUCCESS else VolnaToastKind.INFO,
+                actionLabel = strings().undoBtn,
+                onAction = {
+                    viewModelScope.launch(safeHandler) {
+                        repository.toggleLike(track.id, becomingLiked)
+                        withContext(Dispatchers.Default) {
+                            VolnaWidgetUpdater.updateLikeIfCurrent(getApplication(), track.id, !becomingLiked)
+                        }
+                    }
+                }
+            )
         }
     }
 
     fun updateTrackLyrics(trackId: String, lyrics: String?) {
         viewModelScope.launch(safeHandler) {
             repository.updateTrackLyrics(trackId, lyrics)
-            _snackbarMessages.tryEmit(
-                if (strings().isEnglish) "Lyrics saved" else "Текст песни сохранён"
+            emitToast(
+                if (strings().isEnglish) "Lyrics saved" else "Текст песни сохранён",
+                kind = VolnaToastKind.SUCCESS
             )
+        }
+    }
+
+    fun fetchOnlineLyrics(track: Track, manual: Boolean) {
+        if (!manual && (!track.lyrics.isNullOrBlank() || !autoLyricsAttemptedIds.add(track.id))) {
+            return
+        }
+        if (manual) {
+            autoLyricsAttemptedIds.add(track.id)
+        }
+        if (_isSearchingLyrics.value) return
+        viewModelScope.launch(safeHandler) {
+            _isSearchingLyrics.value = true
+            val found = try {
+                repository.fetchAndSaveOnlineLyrics(track)
+            } finally {
+                _isSearchingLyrics.value = false
+            }
+            if (found != null) {
+                emitToast(strings().lyricsOnlineFound, kind = VolnaToastKind.SUCCESS)
+            } else if (manual) {
+                emitToast(strings().lyricsOnlineNotFound, kind = VolnaToastKind.WARNING)
+            }
         }
     }
 
@@ -724,17 +907,18 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             if (track.isPlayableOffline && track.sourceType == TrackSource.SPOTIFY) {
                 repository.removeOfflineCopy(track.id)
                 refreshOfflineStorageSize()
-                _snackbarMessages.tryEmit(if (en) "Offline copy removed" else "Офлайн-копия удалена")
+                emitToast(if (en) "Offline copy removed" else "Офлайн-копия удалена", kind = VolnaToastKind.DELETE)
             } else if (!track.isPlayableOffline) {
                 val ok = repository.downloadTrackOffline(track.id)
                 refreshOfflineStorageSize()
-                _snackbarMessages.tryEmit(
+                emitToast(
                     if (ok) {
                         if (en) "Saved “${track.title}” offline" else "Трек «${track.title}» сохранён офлайн"
                     } else {
                         if (en) "Audio stream unavailable for offline download"
                         else "Для этого трека Spotify недоступен аудиопоток для скачивания"
-                    }
+                    },
+                    kind = if (ok) VolnaToastKind.SUCCESS else VolnaToastKind.WARNING
                 )
             }
         }
@@ -744,9 +928,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeHandler) {
             val count = repository.downloadPlaylistOffline(playlistId)
             refreshOfflineStorageSize()
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Saved $count tracks offline"
-                else "Сохранено для офлайна треков: $count"
+                else "Сохранено для офлайна треков: $count",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -755,16 +940,32 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeHandler) {
             val removed = repository.clearDownloadedSpotifyCache()
             refreshOfflineStorageSize()
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Cleared $removed cached files"
-                else "Очищено файлов кэша: $removed"
+                else "Очищено файлов кэша: $removed",
+                kind = VolnaToastKind.DELETE
+            )
+        }
+    }
+
+    fun clearCoverArtCache() {
+        viewModelScope.launch(safeHandler) {
+            val freed = repository.clearCoverArtCache()
+            refreshOfflineStorageSize()
+            val mb = String.format(Locale.US, "%.1f", freed / (1024.0 * 1024.0))
+            emitToast(
+                if (strings().isEnglish) "Cleared cover cache ($mb MB)"
+                else "Кэш обложек очищен ($mb МБ)",
+                kind = VolnaToastKind.DELETE
             )
         }
     }
 
     fun refreshOfflineStorageSize() {
         viewModelScope.launch(safeHandler) {
-            _offlineStorageBytes.value = repository.getOfflineStorageBytes()
+            val breakdown = repository.getStorageBreakdown()
+            _storageBreakdown.value = breakdown
+            _offlineStorageBytes.value = breakdown.offlineAudioBytes + breakdown.bundledAudioBytes
         }
     }
 
@@ -773,27 +974,34 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeHandler) {
             val count = repository.importLocalAudioFiles(uris)
             val en = strings().isEnglish
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (count > 0) {
                     if (en) "Imported $count tracks" else "Импортировано треков: $count"
                 } else {
                     if (en) "Could not read selected audio files" else "Не удалось прочитать выбранные аудиофайлы"
-                }
+                },
+                kind = if (count > 0) VolnaToastKind.SUCCESS else VolnaToastKind.WARNING
             )
         }
     }
 
     fun importAudioFolder(treeUri: Uri) {
         viewModelScope.launch(safeHandler) {
-            val count = repository.importAudioFolder(treeUri)
+            _isScanningFolders.value = true
+            val count = try {
+                repository.importAudioFolder(treeUri)
+            } finally {
+                _isScanningFolders.value = false
+            }
             val en = strings().isEnglish
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (count > 0) {
                     if (en) "Imported $count tracks from folder" else "Найдено и добавлено из папки: $count"
                 } else {
                     if (en) "No supported audio files found in folder"
                     else "В выбранной папке не найдено аудиофайлов (FLAC, MP3, OGG, OPUS, WAV, M4A)"
-                }
+                },
+                kind = if (count > 0) VolnaToastKind.SUCCESS else VolnaToastKind.WARNING
             )
         }
     }
@@ -802,9 +1010,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         if (name.isBlank()) return
         viewModelScope.launch(safeHandler) {
             repository.createPlaylist(name, description)
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Playlist “${name.trim()}” created"
-                else "Плейлист «${name.trim()}» создан"
+                else "Плейлист «${name.trim()}» создан",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -812,7 +1021,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun addTrackToPlaylist(playlistId: String, track: Track) {
         viewModelScope.launch(safeHandler) {
             repository.addTrackToPlaylist(playlistId, track.id)
-            _snackbarMessages.tryEmit(if (strings().isEnglish) "Added to playlist" else "Добавлено в плейлист")
+            emitToast(if (strings().isEnglish) "Added to playlist" else "Добавлено в плейлист", kind = VolnaToastKind.SUCCESS)
         }
     }
 
@@ -820,9 +1029,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         if (trackIds.isEmpty()) return
         viewModelScope.launch(safeHandler) {
             repository.addTracksToPlaylist(playlistId, trackIds)
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Added ${trackIds.size} tracks to playlist"
-                else "Добавлено треков в плейлист: ${trackIds.size}"
+                else "Добавлено треков в плейлист: ${trackIds.size}",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -830,7 +1040,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun updatePlaylistDetails(playlistId: String, name: String, description: String) {
         viewModelScope.launch(safeHandler) {
             repository.updatePlaylistDetails(playlistId, name, description)
-            _snackbarMessages.tryEmit(if (strings().isEnglish) "Playlist updated" else "Плейлист обновлён")
+            emitToast(if (strings().isEnglish) "Playlist updated" else "Плейлист обновлён", kind = VolnaToastKind.SUCCESS)
         }
     }
 
@@ -850,8 +1060,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch(safeHandler) {
             repository.updateTrackMetadata(trackId, title, artist, album, genreTag, artworkUrl)
-            _snackbarMessages.tryEmit(
-                if (strings().isEnglish) "Track info updated" else "Теги трека обновлены"
+            emitToast(
+                if (strings().isEnglish) "Track info updated" else "Теги трека обновлены",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -866,9 +1077,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         if (trackIds.isEmpty()) return
         viewModelScope.launch(safeHandler) {
             repository.updateTracksBatchMetadata(trackIds, artist, album, genreTag, artworkUrl)
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Updated tags for ${trackIds.size} tracks"
-                else "Теги обновлены для треков: ${trackIds.size}"
+                else "Теги обновлены для треков: ${trackIds.size}",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -879,8 +1091,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         if (trackIds.isEmpty()) return
         viewModelScope.launch(safeHandler) {
             repository.setLikedBatch(trackIds, liked)
-            _snackbarMessages.tryEmit(
-                if (strings().isEnglish) "Updated ${trackIds.size} tracks" else "Обновлено треков: ${trackIds.size}"
+            emitToast(
+                if (strings().isEnglish) "Updated ${trackIds.size} tracks" else "Обновлено треков: ${trackIds.size}",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -888,8 +1101,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun addTracksToQueueBatch(tracks: List<Track>) {
         tracks.forEach { playerManager.addToQueue(it, playNext = false) }
         if (tracks.isNotEmpty()) {
-            _snackbarMessages.tryEmit(
-                if (strings().isEnglish) "Added ${tracks.size} tracks to queue" else "Добавлено в очередь: ${tracks.size}"
+            emitToast(
+                if (strings().isEnglish) "Added ${tracks.size} tracks to queue" else "Добавлено в очередь: ${tracks.size}",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -903,8 +1117,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             }
             repository.deleteTracksBatch(trackIds)
             refreshOfflineStorageSize()
-            _snackbarMessages.tryEmit(
-                if (strings().isEnglish) "Deleted ${trackIds.size} tracks" else "Удалено треков: ${trackIds.size}"
+            emitToast(
+                if (strings().isEnglish) "Deleted ${trackIds.size} tracks" else "Удалено треков: ${trackIds.size}",
+                kind = VolnaToastKind.DELETE
             )
         }
     }
@@ -912,12 +1127,13 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun exportBackup(uri: Uri) {
         viewModelScope.launch(safeHandler) {
             val ok = repository.exportBackupToUri(uri)
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (ok) {
                     if (strings().isEnglish) "Backup exported successfully" else "Резервная копия сохранена"
                 } else {
                     if (strings().isEnglish) "Backup export failed" else "Ошибка сохранения резервной копии"
-                }
+                },
+                kind = if (ok) VolnaToastKind.SUCCESS else VolnaToastKind.WARNING
             )
         }
     }
@@ -931,12 +1147,13 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             AudioEffectsManager.setNormalizeVolumeEnabled(saved.normalizeVolumeEnabled)
             AudioEffectsManager.setSkipSilenceEnabled(saved.skipSilenceEnabled)
             playerManager.updateSkipSilenceState(saved.skipSilenceEnabled)
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (count > 0) {
                     if (strings().isEnglish) "Backup restored ($count items)" else "Восстановлено из копии: $count"
                 } else {
                     if (strings().isEnglish) "Invalid backup file" else "Не удалось прочитать файл копии"
-                }
+                },
+                kind = if (count > 0) VolnaToastKind.SUCCESS else VolnaToastKind.WARNING
             )
         }
     }
@@ -944,35 +1161,46 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         viewModelScope.launch(safeHandler) {
             repository.removeTrackFromPlaylist(playlistId, trackId)
-            _snackbarMessages.tryEmit(if (strings().isEnglish) "Removed from playlist" else "Удалено из плейлиста")
+            emitToast(
+                if (strings().isEnglish) "Removed from playlist" else "Удалено из плейлиста",
+                kind = VolnaToastKind.DELETE
+            )
         }
     }
 
     fun deletePlaylist(playlistId: String) {
         viewModelScope.launch(safeHandler) {
             repository.deletePlaylist(playlistId)
-            _snackbarMessages.tryEmit(if (strings().isEnglish) "Playlist deleted" else "Плейлист удалён")
+            emitToast(
+                if (strings().isEnglish) "Playlist deleted" else "Плейлист удалён",
+                kind = VolnaToastKind.DELETE
+            )
         }
     }
 
     fun setOfflineOnlyMode(enabled: Boolean) {
         viewModelScope.launch(safeHandler) { repository.prefs.setOfflineOnlyMode(enabled) }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setDarkThemePref(mode: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setDarkThemePref(mode) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
     }
 
     fun setDynamicColorPref(enabled: Boolean) {
         viewModelScope.launch(safeHandler) { repository.prefs.setDynamicColorPref(enabled) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
     }
 
     fun setLanguagePref(lang: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setLanguagePref(lang) }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.SUCCESS)
     }
 
     fun setBlurEnabled(enabled: Boolean) {
         viewModelScope.launch(safeHandler) { repository.prefs.setBlurEnabled(enabled) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setBlurRadiusDp(radiusDp: Float) {
@@ -985,10 +1213,12 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAnimationsLevel(level: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setAnimationsLevel(level) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setAudioQuality(quality: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setAudioQuality(quality) }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.SUCCESS)
     }
 
     fun setCrossfadeSec(seconds: Int) {
@@ -997,6 +1227,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAccentPalettePreset(preset: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setAccentPalettePreset(preset) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
     }
 
     fun setGlassOpacity(opacity: Float) {
@@ -1005,6 +1236,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setWidgetBgPreset(preset: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setWidgetBgPreset(preset) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setWidgetOpacity(opacity: Float) {
@@ -1014,6 +1246,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun setCrossfadeCurve(curve: String) {
         playerManager.setCrossfadeCurve(curve)
         viewModelScope.launch(safeHandler) { repository.prefs.setCrossfadeCurve(curve) }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setSleepTimerFadeOut(enabled: Boolean) {
@@ -1027,9 +1260,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         val profile = AudioEffectsManager.toDeviceProfile(clean)
         viewModelScope.launch(safeHandler) {
             repository.prefs.saveDeviceEqProfile(profile)
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Saved EQ profile for $clean"
-                else "Профиль EQ сохранён для $clean"
+                else "Профиль EQ сохранён для $clean",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -1038,15 +1272,17 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         val profile = savedDeviceProfiles.value[deviceName] ?: return
         AudioEffectsManager.applyDeviceProfile(profile)
         persistEffects()
-        _snackbarMessages.tryEmit(
+        emitToast(
             if (strings().isEnglish) "Applied EQ profile for $deviceName"
-            else "Включён профиль EQ: $deviceName"
+            else "Включён профиль EQ: $deviceName",
+            kind = VolnaToastKind.SUCCESS
         )
     }
 
     fun deleteDeviceEqProfile(deviceName: String) {
         viewModelScope.launch(safeHandler) {
             repository.prefs.removeDeviceEqProfile(deviceName)
+            emitToast("${strings().toastProfileRemoved}: $deviceName", kind = VolnaToastKind.DELETE)
         }
     }
 
@@ -1057,6 +1293,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 rescanWatchedFolders(showMessageIfZero = false)
             }
         }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun rescanWatchedFolders(showMessageIfZero: Boolean = true) {
@@ -1067,21 +1304,52 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             _isScanningFolders.value = false
             val en = strings().isEnglish
             if (added > 0) {
-                _snackbarMessages.tryEmit(
+                emitToast(
                     if (en) "Auto-scan found $added new tracks"
-                    else "Автосканирование нашло новых треков: $added"
+                    else "Автосканирование нашло новых треков: $added",
+                    kind = VolnaToastKind.SUCCESS
                 )
             } else if (showMessageIfZero) {
-                _snackbarMessages.tryEmit(
+                emitToast(
                     if (en) "No new audio files found in watched folders"
-                    else "Новых аудиофайлов в отслеживаемых папках не найдено"
+                    else "Новых аудиофайлов в отслеживаемых папках не найдено",
+                    kind = VolnaToastKind.INFO
+                )
+            }
+        }
+    }
+
+    fun scanDeviceAudioLibrary(showMessageIfZero: Boolean = false) {
+        if (_isScanningFolders.value) return
+        viewModelScope.launch(safeHandler) {
+            _isScanningFolders.value = true
+            val added = try {
+                repository.scanDeviceMediaStore()
+            } finally {
+                _isScanningFolders.value = false
+            }
+            val en = strings().isEnglish
+            if (added > 0) {
+                emitToast(
+                    if (en) "Found $added audio tracks on device"
+                    else "Найдено треков на устройстве: $added",
+                    kind = VolnaToastKind.SUCCESS
+                )
+            } else if (showMessageIfZero) {
+                emitToast(
+                    if (en) "Device audio library is up to date"
+                    else "Новых треков на устройстве не найдено",
+                    kind = VolnaToastKind.INFO
                 )
             }
         }
     }
 
     fun removeWatchedFolder(uriString: String) {
-        viewModelScope.launch(safeHandler) { repository.prefs.removeWatchedFolderUri(uriString) }
+        viewModelScope.launch(safeHandler) {
+            repository.prefs.removeWatchedFolderUri(uriString)
+            emitToast(strings().toastFolderRemoved, kind = VolnaToastKind.DELETE)
+        }
     }
 
     fun setHideShortTracksEnabled(enabled: Boolean) {
@@ -1099,6 +1367,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 repository.ensureSeeded()
             }
         }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun purgeBundledDemoTracks() {
@@ -1106,9 +1375,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             repository.prefs.setHideBundledDemoTracks(true)
             repository.purgeBundledDemoTracks()
             refreshOfflineStorageSize()
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Built-in demo tracks removed"
-                else "Встроенные демо-треки удалены"
+                else "Встроенные демо-треки удалены",
+                kind = VolnaToastKind.DELETE
             )
         }
     }
@@ -1120,9 +1390,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             }
             repository.deleteTrack(track.id)
             refreshOfflineStorageSize()
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (strings().isEnglish) "Removed “${track.title}”"
-                else "Трек «${track.title}» удалён"
+                else "Трек «${track.title}» удалён",
+                kind = VolnaToastKind.DELETE
             )
         }
     }
@@ -1162,9 +1433,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             val (added, updatedLrc) = repository.rescanAllLrcAndMetadata()
             _isScanningFolders.value = false
             val en = strings().isEnglish
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (en) "Rescan done: +$added tracks, $updatedLrc LRC files"
-                else "Сканирование завершено: +$added треков, LRC: $updatedLrc"
+                else "Сканирование завершено: +$added треков, LRC: $updatedLrc",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -1176,9 +1448,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             val removed = repository.rebuildLocalDatabaseIndex()
             _isScanningFolders.value = false
             val en = strings().isEnglish
-            _snackbarMessages.tryEmit(
+            emitToast(
                 if (en) "Index rebuilt (cleaned $removed missing entries)"
-                else "Индекс базы обновлён (удалено недоступных: $removed)"
+                else "Индекс базы обновлён (удалено недоступных: $removed)",
+                kind = VolnaToastKind.SUCCESS
             )
         }
     }
@@ -1202,6 +1475,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSmoothCornersEnabled(enabled: Boolean) {
         viewModelScope.launch(safeHandler) { repository.prefs.setSmoothCornersEnabled(enabled) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setShowScrollbar(enabled: Boolean) {
@@ -1214,6 +1488,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCollageTemplate(template: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setCollageTemplate(template) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
     }
 
     fun setAutoSwitchCollage(enabled: Boolean) {
@@ -1222,10 +1497,12 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNavBarStyle(style: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setNavBarStyle(style) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setNavBarCompact(compact: Boolean) {
         viewModelScope.launch(safeHandler) { repository.prefs.setNavBarCompact(compact) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setNavBarCornerRadiusDp(radiusDp: Float) {
@@ -1238,6 +1515,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDefaultStartTab(tab: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setDefaultStartTab(tab) }
+        emitToast(strings().toastSettingUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setLibraryGridFolders(enabled: Boolean) {
@@ -1254,10 +1532,12 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNavTransitionStyle(style: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setNavTransitionStyle(style) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setPlayerArtworkStyle(style: String) {
         viewModelScope.launch(safeHandler) { repository.prefs.setPlayerArtworkStyle(style) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
     }
 
     fun setLyricsFontSizeScale(scale: Float) {
@@ -1292,8 +1572,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSearchHistory() {
         _recentSearches.value = emptyList()
-        _snackbarMessages.tryEmit(
-            if (strings().isEnglish) "Recent searches cleared" else "История поиска очищена"
+        emitToast(
+            if (strings().isEnglish) "Recent searches cleared" else "История поиска очищена",
+            kind = VolnaToastKind.DELETE
         )
     }
 
@@ -1320,8 +1601,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             repository.prefs.setDefaultPlaybackSpeed(1.0f)
             persistEffects()
         }
-        _snackbarMessages.tryEmit(
-            if (strings().isEnglish) "EQ & DSP reset to neutral" else "Эквалайзер и DSP сброшены"
+        emitToast(
+            if (strings().isEnglish) "EQ & DSP reset to neutral" else "Эквалайзер и DSP сброшены",
+            kind = VolnaToastKind.WARNING
         )
     }
 
@@ -1332,8 +1614,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                     SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
                 }
                 .onFailure { err ->
-                    _snackbarMessages.tryEmit(
-                        err.message ?: if (strings().isEnglish) "Could not open Spotify login" else "Не удалось открыть вход Spotify"
+                    emitToast(
+                        err.message ?: if (strings().isEnglish) "Could not open Spotify login" else "Не удалось открыть вход Spotify",
+                        kind = VolnaToastKind.WARNING
                     )
                 }
         }
@@ -1343,10 +1626,11 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeHandler) {
             _isSyncingSpotify.value = true
             repository.handleSpotifyCallback(uri)
-                .onSuccess { msg -> _snackbarMessages.tryEmit(msg) }
+                .onSuccess { msg -> emitToast(msg, kind = VolnaToastKind.SUCCESS) }
                 .onFailure { err ->
-                    _snackbarMessages.tryEmit(
-                        err.message ?: if (strings().isEnglish) "Spotify login failed" else "Ошибка входа Spotify"
+                    emitToast(
+                        err.message ?: if (strings().isEnglish) "Spotify login failed" else "Ошибка входа Spotify",
+                        kind = VolnaToastKind.WARNING
                     )
                 }
             _isSyncingSpotify.value = false
@@ -1358,13 +1642,15 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             _isSyncingSpotify.value = true
             repository.syncSpotifyLibrary()
                 .onSuccess { count ->
-                    _snackbarMessages.tryEmit(
-                        if (strings().isEnglish) "Synced $count tracks" else "Синхронизировано треков: $count"
+                    emitToast(
+                        if (strings().isEnglish) "Synced $count tracks" else "Синхронизировано треков: $count",
+                        kind = VolnaToastKind.SUCCESS
                     )
                 }
                 .onFailure { err ->
-                    _snackbarMessages.tryEmit(
-                        err.message ?: if (strings().isEnglish) "Spotify sync failed" else "Ошибка синхронизации Spotify"
+                    emitToast(
+                        err.message ?: if (strings().isEnglish) "Spotify sync failed" else "Ошибка синхронизации Spotify",
+                        kind = VolnaToastKind.WARNING
                     )
                 }
             _isSyncingSpotify.value = false
@@ -1374,9 +1660,35 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectSpotify() {
         viewModelScope.launch(safeHandler) {
             repository.disconnectSpotify()
-            _snackbarMessages.tryEmit(
-                if (strings().isEnglish) "Spotify disconnected" else "Аккаунт Spotify отключён"
+            emitToast(
+                if (strings().isEnglish) "Spotify disconnected" else "Аккаунт Spotify отключён",
+                kind = VolnaToastKind.WARNING
             )
+        }
+    }
+
+    fun setCustomProfileName(name: String) {
+        viewModelScope.launch(safeHandler) {
+            repository.prefs.setCustomProfileName(name)
+            emitToast(strings().profileSavedToast, kind = VolnaToastKind.SUCCESS)
+        }
+    }
+
+    fun updateCustomAvatarFromUri(uri: Uri) {
+        viewModelScope.launch(safeHandler) {
+            val savedUri = repository.copyProfileAvatarFromUri(uri)
+            if (savedUri != null) {
+                repository.prefs.setCustomProfileAvatarUri(savedUri)
+                emitToast(strings().profileSavedToast, kind = VolnaToastKind.SUCCESS)
+            }
+        }
+    }
+
+    fun clearCustomAvatar() {
+        viewModelScope.launch(safeHandler) {
+            repository.deleteCustomAvatarFiles()
+            repository.prefs.setCustomProfileAvatarUri(null)
+            emitToast(strings().profileSavedToast, kind = VolnaToastKind.INFO)
         }
     }
 
@@ -1386,32 +1698,71 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setPlaylistCoverZoomOnPause(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setPlaylistCoverZoomOnPause(enabled) }
+    }
+
+    fun setPlayerVisualizerEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setPlayerVisualizerEnabled(enabled) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
+    }
+
+    fun setPlayerVisualizerStyle(style: String) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setPlayerVisualizerStyle(style) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
+    }
+
+    fun setMotionBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setMotionBlurEnabled(enabled) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
+    }
+
     fun setCustomSpotifyClientId(clientId: String) {
         viewModelScope.launch(safeHandler) {
             repository.prefs.setCustomSpotifyClientId(clientId)
             val cleaned = clientId.trim()
-            _snackbarMessages.tryEmit(
+            emitToast(
                 when {
                     cleaned.isNotBlank() && strings().isEnglish -> "Spotify Client ID saved"
                     cleaned.isNotBlank() -> "Spotify Client ID сохранён"
                     strings().isEnglish -> "Custom Spotify Client ID cleared"
                     else -> "Пользовательский Client ID очищен"
-                }
+                },
+                kind = if (cleaned.isNotBlank()) VolnaToastKind.SUCCESS else VolnaToastKind.DELETE
             )
+        }
+    }
+
+    fun saveClientIdAndConnectSpotify(clientId: String) {
+        viewModelScope.launch(safeHandler) {
+            val cleaned = clientId.trim()
+            if (cleaned.isNotBlank()) {
+                repository.prefs.setCustomSpotifyClientId(cleaned)
+            }
+            repository.startSpotifyLogin()
+                .onSuccess { uri ->
+                    SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
+                }
+                .onFailure { err ->
+                    emitToast(
+                        err.message ?: if (strings().isEnglish) "Could not open Spotify login" else "Не удалось открыть вход Spotify",
+                        kind = VolnaToastKind.WARNING
+                    )
+                }
         }
     }
 
     private fun applyUserVisibilityFilters(
         tracks: List<Track>,
-        settings: VolnaSettingsState
+        config: VisibilityFilterConfig
     ): List<Track> {
-        val minDurationMs = settings.minTrackDurationSec * 1000L
-        val excluded = settings.excludedFolderHints
+        val minDurationMs = config.minTrackDurationSec * 1000L
+        val excluded = config.excludedFolderHints
             .map { it.trim().lowercase() }
             .filter { it.isNotBlank() }
         return tracks.filter { track ->
-            val demoAllowed = !(settings.hideBundledDemoTracks && track.sourceType == TrackSource.BUNDLED)
-            val durationAllowed = !settings.hideShortTracksEnabled ||
+            val demoAllowed = !(config.hideBundledDemoTracks && track.sourceType == TrackSource.BUNDLED)
+            val durationAllowed = !config.hideShortTracksEnabled ||
                 track.durationMs <= 0L ||
                 track.durationMs >= minDurationMs
             val pathStr = (track.localCachePath ?: track.streamUri ?: "").lowercase()
@@ -1451,3 +1802,23 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 }
+
+internal fun matchesTrackQuery(track: Track, rawQuery: String): Boolean {
+    val clean = normalizeSearchToken(rawQuery)
+    if (clean.isBlank()) return true
+    val tokens = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val haystack = buildString {
+        append(normalizeSearchToken(track.title)).append(' ')
+        append(normalizeSearchToken(track.artist)).append(' ')
+        append(normalizeSearchToken(track.album)).append(' ')
+        append(normalizeSearchToken(track.genreTag)).append(' ')
+        append(normalizeSearchToken(track.audioFormat)).append(' ')
+        if (!track.lyrics.isNullOrBlank()) {
+            append(normalizeSearchToken(track.lyrics))
+        }
+    }
+    return tokens.all { token -> haystack.contains(token) }
+}
+
+private fun normalizeSearchToken(text: String): String =
+    text.trim().lowercase(Locale.ROOT).replace('ё', 'е')

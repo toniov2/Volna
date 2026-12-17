@@ -62,6 +62,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +82,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.ui.components.PlayPauseMorphIcon
+import com.example.ui.components.WavyProgressSeekBar
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.VolnaTheme
 import kotlinx.coroutines.Dispatchers
@@ -481,9 +486,14 @@ private fun AudioPreviewOverlay(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
+                        val previewPlayCorner by animateDpAsState(
+                            targetValue = if (isPlaying) 14.dp else 24.dp,
+                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                            label = "previewPlayCorner"
+                        )
                         Surface(
                             onClick = onTogglePlayPause,
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(previewPlayCorner),
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
@@ -492,10 +502,11 @@ private fun AudioPreviewOverlay(
                                 .testTag("audio_preview_play_pause")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(R.string.action_play),
-                                    modifier = Modifier.size(24.dp)
+                                PlayPauseMorphIcon(
+                                    isPlaying = isPlaying,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    size = 24.dp,
+                                    contentDescription = stringResource(R.string.action_play)
                                 )
                             }
                         }
@@ -504,18 +515,22 @@ private fun AudioPreviewOverlay(
                     // Seek slider + timestamps
                     val safeDuration = durationMs.coerceAtLeast(1L)
                     val sliderFrac = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                    var seekStickSignal by remember { mutableIntStateOf(0) }
                     Column {
-                        Slider(
-                            value = sliderFrac,
-                            onValueChange = { frac ->
+                        WavyProgressSeekBar(
+                            progress = sliderFrac,
+                            isPlaying = isPlaying,
+                            animationsLevel = "expressive",
+                            totalDurationMs = durationMs,
+                            activeColor = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                            stickMorphSignal = seekStickSignal,
+                            onSeekFraction = { frac ->
                                 if (durationMs > 0L) {
+                                    seekStickSignal++
                                     onSeekTo((frac * durationMs).toLong())
                                 }
                             },
-                            colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary
-                            ),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(

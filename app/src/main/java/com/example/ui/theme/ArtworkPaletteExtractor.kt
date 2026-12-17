@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -48,12 +49,14 @@ fun rememberArtworkPalette(
     fallbackBottomTint: Color
 ): ArtworkPaletteColors {
     val context = LocalContext.current
-    val fallback = ArtworkPaletteColors(
-        vibrantAccent = fallbackAccent,
-        surfaceTopTint = fallbackTopTint,
-        surfaceBottomTint = fallbackBottomTint,
-        luminousGlow = fallbackAccent.copy(alpha = 0.24f)
-    )
+    val fallback = remember(fallbackAccent, fallbackTopTint, fallbackBottomTint) {
+        ArtworkPaletteColors(
+            vibrantAccent = fallbackAccent,
+            surfaceTopTint = fallbackTopTint,
+            surfaceBottomTint = fallbackBottomTint,
+            luminousGlow = fallbackAccent.copy(alpha = 0.24f)
+        )
+    }
     if (!enabled) return fallback
 
     val cacheKey = artworkUrl ?: artworkResName ?: "default"
@@ -85,8 +88,9 @@ private suspend fun extractArtworkPalette(
     artworkUrl: String?,
     fallback: ArtworkPaletteColors
 ): ArtworkPaletteColors = withContext(Dispatchers.IO) {
+    val isFromResource = artworkUrl.isNullOrBlank()
     val bitmap: Bitmap? = runCatching {
-        if (!artworkUrl.isNullOrBlank()) {
+        if (!isFromResource) {
             val req = ImageRequest.Builder(context)
                 .data(artworkUrl)
                 .size(36)
@@ -96,7 +100,7 @@ private suspend fun extractArtworkPalette(
             (result as? SuccessResult)?.drawable?.let { (it as? BitmapDrawable)?.bitmap }
         } else {
             val resId = resolveDrawableRes(artworkResName)
-            val opts = BitmapFactory.Options().apply { inSampleSize = 12 }
+            val opts = BitmapFactory.Options().apply { inSampleSize = 16 }
             BitmapFactory.decodeResource(context.resources, resId, opts)
         }
     }.getOrNull()
@@ -111,6 +115,17 @@ private suspend fun extractArtworkPalette(
         bitmap
     }
 
+    val w = scaled.width
+    val h = scaled.height
+    val pixels = IntArray(w * h)
+    scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+    if (scaled !== bitmap && !scaled.isRecycled) {
+        scaled.recycle()
+    }
+    if (isFromResource && !bitmap.isRecycled) {
+        bitmap.recycle()
+    }
+
     val hsl = FloatArray(3)
     var bestScore = -1f
     var bestColorInt = fallback.vibrantAccent.toArgb()
@@ -119,29 +134,27 @@ private suspend fun extractArtworkPalette(
     var sumB = 0L
     var totalPixels = 0
 
-    for (y in 0 until scaled.height) {
-        for (x in 0 until scaled.width) {
-            val px = scaled.getPixel(x, y)
-            val alpha = (px ushr 24) and 0xFF
-            if (alpha < 128) continue
-            val r = (px ushr 16) and 0xFF
-            val g = (px ushr 8) and 0xFF
-            val b = px and 0xFF
-            sumR += r
-            sumG += g
-            sumB += b
-            totalPixels++
+    for (i in pixels.indices) {
+        val px = pixels[i]
+        val alpha = (px ushr 24) and 0xFF
+        if (alpha < 128) continue
+        val r = (px ushr 16) and 0xFF
+        val g = (px ushr 8) and 0xFF
+        val b = px and 0xFF
+        sumR += r
+        sumG += g
+        sumB += b
+        totalPixels++
 
-            ColorUtils.colorToHSL(px, hsl)
-            val sat = hsl[1]
-            val lum = hsl[2]
-            if (lum in 0.16f..0.82f && sat > 0.15f) {
-                val lumBalance = 1f - kotlin.math.abs(lum - 0.52f) * 1.4f
-                val score = sat * 2.2f + lumBalance
-                if (score > bestScore) {
-                    bestScore = score
-                    bestColorInt = px
-                }
+        ColorUtils.colorToHSL(px, hsl)
+        val sat = hsl[1]
+        val lum = hsl[2]
+        if (lum in 0.16f..0.82f && sat > 0.15f) {
+            val lumBalance = 1f - kotlin.math.abs(lum - 0.52f) * 1.4f
+            val score = sat * 2.2f + lumBalance
+            if (score > bestScore) {
+                bestScore = score
+                bestColorInt = px
             }
         }
     }

@@ -39,7 +39,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -75,6 +78,7 @@ fun TrackActionSheet(
     val strings = rememberAppStrings()
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     fun triggerHaptic() {
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -103,6 +107,7 @@ fun TrackActionSheet(
                     artworkUrl = track.artworkUrl,
                     contentDescription = track.title,
                     shape = RoundedCornerShape(16.dp),
+                    maxDecodeSizePx = 180,
                     modifier = Modifier.size(62.dp)
                 )
                 Spacer(modifier = Modifier.width(14.dp))
@@ -134,7 +139,7 @@ fun TrackActionSheet(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -281,8 +286,7 @@ fun TrackActionSheet(
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     onClick = {
                         triggerHaptic()
-                        onDeleteTrack(track)
-                        onDismiss()
+                        showDeleteConfirm = true
                     },
                     modifier = Modifier
                         .weight(1.05f)
@@ -365,6 +369,23 @@ fun TrackActionSheet(
                 }
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        VolnaConfirmDialog(
+            title = strings.deleteTrackConfirmTitle,
+            message = "${track.title} — ${track.artist}\n\n${strings.deleteTrackConfirmMsg}",
+            confirmLabel = strings.confirmDeleteBtn,
+            cancelLabel = strings.cancelBtn,
+            isDestructive = true,
+            confirmTestTag = "confirm_delete_track_button",
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteTrack(track)
+                onDismiss()
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
     }
 }
 

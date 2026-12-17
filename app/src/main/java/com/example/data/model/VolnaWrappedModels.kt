@@ -1,9 +1,11 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
 import com.example.data.local.ListeningLogEntity
 import java.util.Calendar
 import kotlin.math.roundToInt
 
+@Immutable
 data class WrappedTrackStat(
     val trackId: String,
     val title: String,
@@ -15,6 +17,7 @@ data class WrappedTrackStat(
     val playCount: Int
 )
 
+@Immutable
 data class WrappedArtistStat(
     val artist: String,
     val totalMs: Long,
@@ -23,12 +26,14 @@ data class WrappedArtistStat(
     val artworkUrl: String?
 )
 
+@Immutable
 data class WrappedGenreStat(
     val genre: String,
     val totalMs: Long,
     val sharePercent: Int
 )
 
+@Immutable
 data class VolnaWrappedSummary(
     val year: Int = Calendar.getInstance().get(Calendar.YEAR),
     val isDecemberSeason: Boolean = Calendar.getInstance().get(Calendar.MONTH) == Calendar.DECEMBER,

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -32,8 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
@@ -44,7 +43,6 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,7 +54,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,6 +78,8 @@ import com.example.ui.components.ExpressiveShapeIconButton
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
+import com.example.ui.components.VolnaConfirmDialog
+import com.example.ui.components.VolnaPixelDialog
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
 import com.example.ui.i18n.rememberAppStrings
@@ -112,11 +111,12 @@ fun PlaylistDetailScreen(
     onBatchLike: (List<String>) -> Unit,
     onBatchAddToQueue: (List<Track>) -> Unit,
     modifier: Modifier = Modifier,
-    onBatchEditTags: (List<Track>) -> Unit = {}
+    onBatchEditTags: (List<Track>) -> Unit = {},
+    onAddToQueueNext: (Track) -> Unit = {},
+    coverZoomOnPause: Boolean = true
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current +
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomOverlayPadding = LocalBottomOverlayPadding.current
     BackHandler { onBack() }
 
     if (playlist == null) {
@@ -133,6 +133,7 @@ fun PlaylistDetailScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showEditDialog by remember { mutableStateOf(false) }
     var showAddTracksDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
 
@@ -158,6 +159,18 @@ fun PlaylistDetailScreen(
 
     val isEditable = !playlist.isSpotifySynced
     val roundedArtwork = remember { RoundedCornerShape(24.dp) }
+    val isPlaylistPlaying = remember(playbackState.isPlaying, playbackState.currentTrack?.id, playlistTracks) {
+        val currentId = playbackState.currentTrack?.id
+        playbackState.isPlaying && currentId != null && playlistTracks.any { it.id == currentId }
+    }
+    val coverScale by animateFloatAsState(
+        targetValue = if (coverZoomOnPause && !isPlaylistPlaying) 0.92f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "playlistCoverScale"
+    )
 
     Box(
         modifier = modifier
@@ -191,6 +204,8 @@ fun PlaylistDetailScreen(
                         blurRadiusDp = blurRadiusDp,
                         scrimAlphaTop = 0.55f,
                         scrimAlphaBottom = 0.98f,
+                        surfaceTopTint = palette.surfaceTopTint,
+                        accentTint = palette.vibrantAccent,
                         modifier = Modifier.matchParentSize()
                     )
 
@@ -249,10 +264,7 @@ fun PlaylistDetailScreen(
                                 }
                                 if (playlist.id.startsWith("pl_user_")) {
                                     FilledTonalIconButton(
-                                        onClick = {
-                                            onDeletePlaylist(playlist.id)
-                                            onBack()
-                                        },
+                                        onClick = { showDeleteConfirm = true },
                                         modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
@@ -272,7 +284,13 @@ fun PlaylistDetailScreen(
                             artworkUrl = playlist.artworkUrl,
                             contentDescription = playlist.name,
                             shape = roundedArtwork,
-                            modifier = Modifier.size(152.dp)
+                            maxDecodeSizePx = 360,
+                            modifier = Modifier
+                                .size(152.dp)
+                                .graphicsLayer {
+                                    scaleX = coverScale
+                                    scaleY = coverScale
+                                }
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -316,7 +334,7 @@ fun PlaylistDetailScreen(
 
                         // Play / Shuffle / Add / Download Action Row
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -324,25 +342,29 @@ fun PlaylistDetailScreen(
                                 onClick = { onPlayAll(playlistTracks, false) },
                                 enabled = playlistTracks.isNotEmpty(),
                                 shape = RoundedCornerShape(22.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(1.22f)
                                     .height(48.dp)
+                                    .testTag("playlist_listen_button")
                             ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.listenBtn, maxLines = 1)
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(strings.listenBtn, maxLines = 1, softWrap = false)
                             }
                             FilledTonalButton(
                                 onClick = { onPlayAll(playlistTracks, true) },
                                 enabled = playlistTracks.isNotEmpty(),
                                 shape = RoundedCornerShape(18.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
+                                    .testTag("playlist_mix_button")
                             ) {
-                                Icon(Icons.Filled.Shuffle, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.actionMix, maxLines = 1)
+                                Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(strings.actionMix, maxLines = 1, softWrap = false)
                             }
                             if (isEditable) {
                                 val addInteraction = remember { MutableInteractionSource() }
@@ -520,17 +542,27 @@ fun PlaylistDetailScreen(
                     }
                 }
             } else {
-                itemsIndexed(filteredTracks, key = { _, t -> t.id }) { idx, track ->
+                itemsIndexed(
+                    items = filteredTracks,
+                    key = { _, t -> t.id },
+                    contentType = { _, _ -> "playlist_track_row" }
+                ) { idx, track ->
                     val isCurrent = playbackState.currentTrack?.id == track.id
-                    Column(modifier = Modifier.widthIn(max = 640.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 640.dp)
+                            .animateItem()
+                    ) {
                         TrackListRow(
                             track = track,
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && playbackState.isPlaying,
+                            shape = com.example.ui.components.pixelGroupShape(idx, filteredTracks.size),
                             onPlayClick = { onPlayTrack(track, filteredTracks) },
                             onLikeClick = { onLikeTrack(track) },
                             onDownloadClick = { onDownloadTrack(track) },
                             onOpenActions = { onOpenTrackActions(track) },
+                            onAddToQueueNextClick = { onAddToQueueNext(track) },
                             extraMenuActionLabel = if (isEditable) strings.removeFromPlaylistMenu else null,
                             onExtraMenuAction = { onRemoveTrackFromPlaylist(playlist.id, track.id) },
                             selectionMode = selectionMode,
@@ -543,87 +575,44 @@ fun PlaylistDetailScreen(
                                     selectedIds + track.id
                                 }
                                 if (selectedIds.isEmpty()) selectionMode = false
-                            },
-                            modifier = Modifier.animateItem()
-                        )
-                        // Reorder controls when not searching & editable
-                        if (isEditable && searchQuery.isBlank() && !selectionMode && filteredTracks.size > 1) {
-                            Row(
-                                horizontalArrangement = Arrangement.End,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = 22.dp, bottom = 2.dp)
-                            ) {
-                                if (idx > 0) {
-                                    Surface(
-                                        onClick = {
-                                            val reordered = playlistTracks.map { it.id }.toMutableList()
-                                            val tmp = reordered[idx]
-                                            reordered[idx] = reordered[idx - 1]
-                                            reordered[idx - 1] = tmp
-                                            onReorderTracks(playlist.id, reordered)
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Filled.ArrowUpward, contentDescription = strings.moveUpCd, modifier = Modifier.size(15.dp))
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                if (idx < filteredTracks.lastIndex) {
-                                    Surface(
-                                        onClick = {
-                                            val reordered = playlistTracks.map { it.id }.toMutableList()
-                                            val tmp = reordered[idx]
-                                            reordered[idx] = reordered[idx + 1]
-                                            reordered[idx + 1] = tmp
-                                            onReorderTracks(playlist.id, reordered)
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Filled.ArrowDownward, contentDescription = strings.moveDownCd, modifier = Modifier.size(15.dp))
-                                        }
-                                    }
-                                }
                             }
-                        }
+                        )
                     }
                 }
             }
         }
     }
 
+    if (showDeleteConfirm) {
+        VolnaConfirmDialog(
+            title = strings.deletePlaylistConfirmTitle,
+            message = "${playlist.name}\n\n${strings.deletePlaylistConfirmMsg}",
+            confirmLabel = strings.confirmDeleteBtn,
+            cancelLabel = strings.cancelBtn,
+            isDestructive = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeletePlaylist(playlist.id)
+                onBack()
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
+
     if (showEditDialog) {
         var editName by remember { mutableStateOf(playlist.name) }
         var editDesc by remember { mutableStateOf(playlist.description) }
-        AlertDialog(
+        VolnaPixelDialog(
             onDismissRequest = { showEditDialog = false },
-            title = { Text(strings.playlistEditTitle, style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        label = { Text(strings.playlistNameLabel) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editDesc,
-                        onValueChange = { editDesc = it },
-                        label = { Text(strings.playlistDescLabel) },
-                        maxLines = 3,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            title = strings.playlistEditTitle,
+            badgeIcon = Icons.Filled.Edit,
+            badgeColor = MaterialTheme.colorScheme.primaryContainer,
+            badgeTint = MaterialTheme.colorScheme.primary,
+            dismissButton = {
+                FilledTonalButton(
+                    onClick = { showEditDialog = false },
+                    shape = CircleShape
+                ) { Text(strings.cancelBtn) }
             },
             confirmButton = {
                 Button(
@@ -631,13 +620,28 @@ fun PlaylistDetailScreen(
                         onUpdatePlaylistDetails(playlist.id, editName, editDesc)
                         showEditDialog = false
                     },
-                    enabled = editName.isNotBlank()
-                ) { Text(strings.lyricsSaveBtn) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditDialog = false }) { Text(strings.cancelBtn) }
+                    enabled = editName.isNotBlank(),
+                    shape = CircleShape
+                ) { Text(strings.lyricsSaveBtn, fontWeight = FontWeight.Bold) }
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = editName,
+                onValueChange = { editName = it },
+                label = { Text(strings.playlistNameLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = editDesc,
+                onValueChange = { editDesc = it },
+                label = { Text(strings.playlistDescLabel) },
+                maxLines = 3,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     if (showAddTracksDialog) {

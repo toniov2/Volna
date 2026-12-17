@@ -8,6 +8,7 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
@@ -38,7 +39,7 @@ class VolnaBackdropHostLayout @JvmOverloads constructor(
     private val contentWrapper = object : FrameLayout(context) {
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
-            if (!isCapturingBackdrop) {
+            if (!isCapturingBackdrop && blurView.isTrackingRequired()) {
                 blurView.notifySourceDrawn()
             }
         }
@@ -122,17 +123,27 @@ class VolnaBackdropHostLayout @JvmOverloads constructor(
 
     fun setBackgroundBlurFraction(
         fraction: Float,
-        maxRadiusDp: Float = 20f
+        maxRadiusDp: Float = 20f,
+        isOpaqueFullOverlay: Boolean = false
     ) {
         val clamped = fraction.coerceIn(0f, 1f)
+        blurView.setOverlaySuppressed(clamped >= 0.12f)
+        if (isOpaqueFullOverlay && clamped >= 0.98f) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                applyOverlayBlurApi31(0f, minStepPx = 0.8f)
+            }
+            return
+        }
         val targetRadiusPx = maxRadiusDp.coerceIn(4f, 32f) * resources.displayMetrics.density * clamped
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            applyOverlayBlurApi31(if (clamped <= 0.02f || targetRadiusPx < 1f) 0f else targetRadiusPx)
+            val effectiveRadius = if (clamped <= 0.02f || targetRadiusPx < 1f) 0f else targetRadiusPx
+            val minStep = if (clamped >= 0.98f) 0.8f else 4.0f
+            applyOverlayBlurApi31(effectiveRadius, minStepPx = minStep)
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun applyOverlayBlurApi31(radiusPx: Float) {
+    private fun applyOverlayBlurApi31(radiusPx: Float, minStepPx: Float = 4.0f) {
         if (radiusPx <= 0f) {
             if (appliedOverlayBlurRadiusPx != 0f) {
                 appliedOverlayBlurRadiusPx = 0f
@@ -141,7 +152,7 @@ class VolnaBackdropHostLayout @JvmOverloads constructor(
             }
             return
         }
-        if (abs(appliedOverlayBlurRadiusPx - radiusPx) < 0.8f) return
+        if (abs(appliedOverlayBlurRadiusPx - radiusPx) < minStepPx) return
         appliedOverlayBlurRadiusPx = radiusPx
         val effect = RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
         contentWrapper.setRenderEffect(effect)
@@ -161,6 +172,8 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
         var cornerRadiusPx = 44f
         val windowRect = RectF()
         val localRect = RectF()
+        val cachedClipRect = RectF()
+        var cachedClipCorner = -1f
         val clipPath = Path()
     }
 
@@ -169,11 +182,23 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
     private val regions = Array(2) { BlurRegionSpec() }
     private val windowLocation = IntArray(2)
     private var pendingInvalidate = false
+    private var delayedSettleScheduled = false
+    private var lastCaptureUptimeMs = 0L
+    private var overlaySuppressed = false
+    private var hasAnyVisibleRegion = false
+    private var sourceDirty = true
+    private val settleRunnable = Runnable {
+        delayedSettleScheduled = false
+        if (isVisible && hasAnyVisibleRegion && !overlaySuppressed && !pendingInvalidate) {
+            pendingInvalidate = true
+            postInvalidateOnAnimation()
+        }
+    }
 
-    private val renderers: Array<Any?> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Array(2) { Api31BlurRenderer("VolnaBackdropRegion$it") }
+    private val sharedRenderer: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Api31BlurRenderer("VolnaBackdropShared")
     } else {
-        arrayOfNulls(2)
+        null
     }
 
     init {
@@ -239,36 +264,74 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
         region.cornerRadiusPx = cornerRadiusPx
         region.windowRect.set(windowLeft, windowTop, windowRight, windowBottom)
 
+        val wasAnyVisible = hasAnyVisibleRegion
         val anyVisible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             regions.any { it.enabled && it.windowRect.width() > 4f && it.windowRect.height() > 4f }
+        hasAnyVisibleRegion = anyVisible
+        if (!wasAnyVisible && anyVisible) {
+            sourceDirty = true
+        }
 
-        visibility = if (anyVisible) VISIBLE else GONE
-        if (anyVisible && hasChanged) {
+        visibility = if (anyVisible && !overlaySuppressed) VISIBLE else GONE
+        if (anyVisible && !overlaySuppressed && hasChanged) {
             scheduleFrameInvalidate()
         }
     }
 
-    fun notifySourceDrawn() {
-        if (isVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            regions.any { it.enabled && it.windowRect.width() > 4f && it.windowRect.height() > 4f }
-        ) {
-            scheduleFrameInvalidate()
+    fun setOverlaySuppressed(suppressed: Boolean) {
+        if (overlaySuppressed == suppressed) return
+        overlaySuppressed = suppressed
+        if (suppressed) {
+            removeCallbacks(settleRunnable)
+            delayedSettleScheduled = false
+            pendingInvalidate = false
+            visibility = GONE
+        } else {
+            sourceDirty = true
+            visibility = if (hasAnyVisibleRegion) VISIBLE else GONE
+            if (hasAnyVisibleRegion) {
+                scheduleFrameInvalidate()
+            }
         }
+    }
+
+    fun isTrackingRequired(): Boolean =
+        !overlaySuppressed && hasAnyVisibleRegion && isVisible
+
+    fun notifySourceDrawn() {
+        if (!isTrackingRequired()) return
+        sourceDirty = true
+        scheduleFrameInvalidate()
     }
 
     private fun scheduleFrameInvalidate() {
-        if (!pendingInvalidate) {
+        if (pendingInvalidate || overlaySuppressed) return
+        val now = SystemClock.uptimeMillis()
+        val elapsed = now - lastCaptureUptimeMs
+        if (elapsed >= 64L) {
             pendingInvalidate = true
             postInvalidateOnAnimation()
+        } else if (!delayedSettleScheduled) {
+            delayedSettleScheduled = true
+            postDelayed(settleRunnable, (64L - elapsed).coerceAtLeast(1L))
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(settleRunnable)
+        delayedSettleScheduled = false
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         pendingInvalidate = false
+        if (overlaySuppressed) return
         val src = sourceView ?: return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canvas.isHardwareAccelerated) {
             return
         }
+        val renderer = sharedRenderer as? Api31BlurRenderer ?: return
+        lastCaptureUptimeMs = SystemClock.uptimeMillis()
 
         getLocationInWindow(windowLocation)
         val winX = windowLocation[0].toFloat()
@@ -276,45 +339,79 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
         val viewW = width.toFloat()
         val viewH = height.toFloat()
 
+        var uLeft = Float.MAX_VALUE
+        var uTop = Float.MAX_VALUE
+        var uRight = -Float.MAX_VALUE
+        var uBottom = -Float.MAX_VALUE
+        var maxRadius = 0f
+        var activeCount = 0
+
         for (i in regions.indices) {
             val region = regions[i]
             if (!region.enabled || region.windowRect.width() <= 4f || region.windowRect.height() <= 4f) {
+                region.localRect.setEmpty()
                 continue
             }
             val left = (region.windowRect.left - winX).coerceAtLeast(0f)
             val top = (region.windowRect.top - winY).coerceAtLeast(0f)
             val right = (region.windowRect.right - winX).coerceAtMost(viewW)
             val bottom = (region.windowRect.bottom - winY).coerceAtMost(viewH)
-
-            val w = (right - left).roundToInt()
-            val h = (bottom - top).roundToInt()
-            if (w <= 2 || h <= 2) continue
-
+            if ((right - left) <= 2f || (bottom - top) <= 2f) {
+                region.localRect.setEmpty()
+                continue
+            }
             region.localRect.set(left, top, right, bottom)
-            region.clipPath.reset()
-            region.clipPath.addRoundRect(
-                region.localRect,
-                region.cornerRadiusPx,
-                region.cornerRadiusPx,
-                Path.Direction.CW
-            )
+            if (region.cachedClipRect != region.localRect || abs(region.cachedClipCorner - region.cornerRadiusPx) > 0.5f) {
+                region.cachedClipRect.set(region.localRect)
+                region.cachedClipCorner = region.cornerRadiusPx
+                region.clipPath.reset()
+                region.clipPath.addRoundRect(
+                    region.localRect,
+                    region.cornerRadiusPx,
+                    region.cornerRadiusPx,
+                    Path.Direction.CW
+                )
+            }
+            if (left < uLeft) uLeft = left
+            if (top < uTop) uTop = top
+            if (right > uRight) uRight = right
+            if (bottom > uBottom) uBottom = bottom
+            if (region.radiusPx > maxRadius) maxRadius = region.radiusPx
+            activeCount++
+        }
 
-            val renderer = renderers[i] as? Api31BlurRenderer ?: continue
-            val saveCount = canvas.save()
+        if (activeCount == 0) return
+
+        val unionW = (uRight - uLeft).roundToInt()
+        val unionH = (uBottom - uTop).roundToInt()
+        if (unionW <= 2 || unionH <= 2) return
+
+        val needsCapture = sourceDirty || renderer.needsRecapture(uLeft, uTop, unionW, unionH, maxRadius)
+        if (needsCapture) {
+            sourceDirty = false
+            onCaptureStateChanged?.invoke(true)
             try {
-                canvas.clipPath(region.clipPath)
-                onCaptureStateChanged?.invoke(true)
-                renderer.drawBlurredRegion(
-                    canvas = canvas,
+                renderer.captureUnionRegion(
                     sourceView = src,
-                    left = left,
-                    top = top,
-                    width = w,
-                    height = h,
-                    radiusPx = region.radiusPx
+                    left = uLeft,
+                    top = uTop,
+                    width = unionW,
+                    height = unionH,
+                    radiusPx = maxRadius
                 )
             } finally {
                 onCaptureStateChanged?.invoke(false)
+            }
+        }
+
+        for (i in regions.indices) {
+            val region = regions[i]
+            if (region.localRect.isEmpty) continue
+            val saveCount = canvas.save()
+            try {
+                canvas.clipPath(region.clipPath)
+                renderer.drawCapturedUnion(canvas, uLeft, uTop, unionW, unionH)
+            } finally {
                 canvas.restoreToCount(saveCount)
             }
         }
@@ -324,9 +421,30 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
     private class Api31BlurRenderer(name: String) {
         private val renderNode = RenderNode(name)
         private var lastRadius = -1f
+        private var scaledW = 2
+        private var scaledH = 2
+        private var lastLeft = Float.NaN
+        private var lastTop = Float.NaN
+        private var lastUnionW = -1
+        private var lastUnionH = -1
+        private var lastInputRadius = -1f
 
-        fun drawBlurredRegion(
-            canvas: Canvas,
+        fun needsRecapture(
+            left: Float,
+            top: Float,
+            width: Int,
+            height: Int,
+            radiusPx: Float
+        ): Boolean {
+            return !renderNode.hasDisplayList() ||
+                abs(lastLeft - left) > 1f ||
+                abs(lastTop - top) > 1f ||
+                abs(lastUnionW - width) > 2 ||
+                abs(lastUnionH - height) > 2 ||
+                abs(lastInputRadius - radiusPx) > 1f
+        }
+
+        fun captureUnionRegion(
             sourceView: View,
             left: Float,
             top: Float,
@@ -334,11 +452,17 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
             height: Int,
             radiusPx: Float
         ) {
-            // Downscale by 0.5x for 4x faster GPU blur fill-rate and cleaner glass falloff.
-            val scale = 0.5f
-            val scaledW = (width * scale).roundToInt().coerceAtLeast(2)
-            val scaledH = (height * scale).roundToInt().coerceAtLeast(2)
-            val scaledRadius = (radiusPx * scale).coerceIn(2f, 32f)
+            lastLeft = left
+            lastTop = top
+            lastUnionW = width
+            lastUnionH = height
+            lastInputRadius = radiusPx
+
+            // Downscale by 0.20x for ultra-fast GPU blur fill-rate and smooth glass falloff.
+            val scale = 0.20f
+            scaledW = (width * scale).roundToInt().coerceAtLeast(2)
+            scaledH = (height * scale).roundToInt().coerceAtLeast(2)
+            val scaledRadius = (radiusPx * scale).coerceIn(2f, 25f)
 
             renderNode.setPosition(0, 0, scaledW, scaledH)
             if (abs(lastRadius - scaledRadius) > 0.5f) {
@@ -355,6 +479,15 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
             } finally {
                 renderNode.endRecording()
             }
+        }
+
+        fun drawCapturedUnion(
+            canvas: Canvas,
+            left: Float,
+            top: Float,
+            width: Int,
+            height: Int
+        ) {
             canvas.translate(left, top)
             canvas.scale(width.toFloat() / scaledW.toFloat(), height.toFloat() / scaledH.toFloat())
             canvas.drawRenderNode(renderNode)

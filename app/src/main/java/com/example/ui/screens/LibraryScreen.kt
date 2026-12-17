@@ -1,10 +1,20 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,8 +35,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,7 +48,6 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
@@ -50,12 +61,12 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,7 +75,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +96,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.graphics.shapes.Morph
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.FolderGroup
@@ -95,12 +108,16 @@ import com.example.data.model.Playlist
 import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
 import com.example.ui.components.ExpressiveFilterGroup
+import com.example.ui.components.ExpressiveShapeIconButton
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
+import com.example.ui.components.VolnaConfirmDialog
+import com.example.ui.components.VolnaPixelDialog
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
+import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.PolygonShape
 import kotlinx.coroutines.launch
 
@@ -138,7 +155,6 @@ fun LibraryScreen(
     onOpenAlbum: (AlbumGroup) -> Unit,
     onOpenArtist: (ArtistGroup) -> Unit,
     onOpenFolder: (FolderGroup) -> Unit,
-    onOpenInsights: () -> Unit,
     onOpenAccountMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     onSyncSpotify: () -> Unit,
@@ -152,6 +168,7 @@ fun LibraryScreen(
     onBatchDeleteTracks: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
     onBatchEditTags: (List<Track>) -> Unit = {},
+    onAddToQueueNext: (Track) -> Unit = {},
     libraryGridFolders: Boolean = false,
     backGestureNavigatesFolders: Boolean = true,
     smoothCornersEnabled: Boolean = true,
@@ -159,9 +176,31 @@ fun LibraryScreen(
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
-    val listState = rememberLazyListState()
+    val playlistsListState = rememberLazyListState()
+    val albumsListState = rememberLazyListState()
+    val artistsListState = rememberLazyListState()
+    val foldersListState = rememberLazyListState()
+    val allTracksListState = rememberLazyListState()
+    val likedListState = rememberLazyListState()
+    val downloadedListState = rememberLazyListState()
     var selectedTab by remember { mutableStateOf(LibraryTabMode.PLAYLISTS) }
+    val activeListState = when (selectedTab) {
+        LibraryTabMode.PLAYLISTS -> playlistsListState
+        LibraryTabMode.ALBUMS -> albumsListState
+        LibraryTabMode.ARTISTS -> artistsListState
+        LibraryTabMode.FOLDERS -> foldersListState
+        LibraryTabMode.ALL_TRACKS -> allTracksListState
+        LibraryTabMode.LIKED -> likedListState
+        LibraryTabMode.DOWNLOADED -> downloadedListState
+    }
+    val isScrolledDown by remember(selectedTab) {
+        derivedStateOf {
+            activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 48
+        }
+    }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var playlistPendingDelete by remember { mutableStateOf<Playlist?>(null) }
     var inlineFilter by remember { mutableStateOf("") }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf(emptySet<String>()) }
@@ -264,21 +303,22 @@ fun LibraryScreen(
     }
 
     val cardCorner = if (smoothCornersEnabled) 20.dp else 11.dp
+    val playlistRowShape = remember { RoundedCornerShape(20.dp) }
+    val folderCardShape = remember(cardCorner) { RoundedCornerShape(cardCorner) }
+    val folderSquircleShape = remember { PolygonShape(ExpressivePolygons.Squircle) }
     val roundedCoverShape = remember(smoothCornersEnabled) {
         RoundedCornerShape(if (smoothCornersEnabled) 16.dp else 10.dp)
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val folderGridColumns = if (maxWidth >= 680.dp) 3 else 2
+        val folderRows = remember(filteredFolders, folderGridColumns, libraryGridFolders) {
+            if (libraryGridFolders) filteredFolders.chunked(folderGridColumns) else emptyList()
+        }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = bottomOverlayPadding + 12.dp)
-        ) {
-        // Header & 2x2 Spacious M3 Rounded Action Cards (replaces cramped tiny polygon icons)
-        item {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header & Collapsible 2x2 Action Cards
+            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -292,126 +332,112 @@ fun LibraryScreen(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (isTrackTab && currentTrackList.isNotEmpty()) {
-                            FilledTonalIconButton(
+                            ExpressiveShapeIconButton(
+                                icon = if (selectionMode) Icons.Filled.Close else Icons.Filled.Checklist,
+                                contentDescription = strings.batchSelectMode,
+                                checked = selectionMode,
+                                restPolygon = ExpressivePolygons.SoftCircle,
+                                activePolygon = ExpressivePolygons.Cookie8,
+                                size = 48.dp,
                                 onClick = {
                                     selectionMode = !selectionMode
                                     if (!selectionMode) selectedTrackIds = emptySet()
-                                },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(
-                                    imageVector = if (selectionMode) Icons.Filled.Close else Icons.Filled.Checklist,
-                                    contentDescription = strings.batchSelectMode
-                                )
-                            }
-                        }
-                        FilledTonalIconButton(
-                            onClick = onOpenInsights,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.BarChart,
-                                contentDescription = strings.statsInsightsTitle
+                                }
                             )
                         }
-                        FilledTonalIconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Settings,
-                                contentDescription = strings.settingsTitle
-                            )
-                        }
+                        ExpressiveShapeIconButton(
+                            icon = Icons.Filled.Settings,
+                            contentDescription = strings.settingsTitle,
+                            restPolygon = ExpressivePolygons.SoftCircle,
+                            activePolygon = ExpressivePolygons.Squircle,
+                            size = 48.dp,
+                            onClick = onOpenSettings
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = strings.libraryFormatsSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Spacious 2x2 Rounded M3 Action Cards
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                AnimatedVisibility(
+                    visible = !isScrolledDown,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
                     ) {
-                        LibraryActionCard(
-                            label = strings.actionFiles,
-                            icon = Icons.Filled.FolderOpen,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            onClick = onImportAudioClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("import_audio_button")
-                        )
-                        LibraryActionCard(
-                            label = strings.actionFolder,
-                            icon = Icons.Filled.CreateNewFolder,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            onClick = onImportFolderClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("import_folder_button")
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        LibraryActionCard(
-                            label = strings.newPlaylist,
-                            icon = Icons.Filled.Add,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            badgeShape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) },
-                            spinIconOnClick = true,
-                            onClick = { showCreateDialog = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("create_playlist_button")
-                        )
-                        LibraryActionCard(
-                            label = if (authState.isConnected) {
-                                if (isSyncingSpotify) strings.menuSpotifySyncing else "Spotify Sync"
-                            } else "Spotify",
-                            icon = Icons.Filled.CloudSync,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            badgeShape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) },
-                            onClick = {
-                                if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("spotify_connect_button")
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            LibraryActionCard(
+                                label = strings.actionFiles,
+                                icon = Icons.Filled.FolderOpen,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                onClick = onImportAudioClick,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("import_audio_button")
+                            )
+                            LibraryActionCard(
+                                label = strings.actionFolder,
+                                icon = Icons.Filled.CreateNewFolder,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                                onClick = onImportFolderClick,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("import_folder_button")
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            LibraryActionCard(
+                                label = strings.newPlaylist,
+                                icon = Icons.Filled.Add,
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                badgeShape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) },
+                                spinIconOnClick = true,
+                                onClick = { showCreateDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("create_playlist_button")
+                            )
+                            LibraryActionCard(
+                                label = if (authState.isConnected) {
+                                    if (isSyncingSpotify) strings.menuSpotifySyncing else "Spotify Sync"
+                                } else "Spotify",
+                                icon = Icons.Filled.CloudSync,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                badgeShape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) },
+                                onClick = {
+                                    if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("spotify_connect_button")
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // 7 Category Tabs
-        item {
+            // 7 Category Tabs
             ExpressiveFilterGroup(
                 options = tabOptions,
                 selected = selectedTab,
                 onSelect = { selectedTab = it },
-                modifier = Modifier.padding(bottom = 10.dp)
+                modifier = Modifier.padding(bottom = 8.dp)
             )
-        }
 
-        // Inline Library Filter
-        item {
+            // Inline Library Filter
             OutlinedTextField(
                 value = inlineFilter,
                 onValueChange = { inlineFilter = it },
@@ -428,13 +454,11 @@ fun LibraryScreen(
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
             )
-        }
 
-        // Sort Chips for Track Tabs
-        if (isTrackTab) {
-            item {
+            // Sort Chips for Track Tabs
+            AnimatedVisibility(visible = isTrackTab) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
@@ -452,7 +476,11 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    items(sortOptions, key = { it.first.name }) { (mode, label) ->
+                    items(
+                        items = sortOptions,
+                        key = { it.first.name },
+                        contentType = { "sort_chip" }
+                    ) { (mode, label) ->
                         FilterChip(
                             selected = sortMode == mode,
                             onClick = { onSelectSortMode(mode) },
@@ -461,10 +489,8 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
 
-        // Multi-Select Batch Action Bar
-        item {
+            // Multi-Select Batch Action Bar
             AnimatedVisibility(visible = selectionMode && selectedTrackIds.isNotEmpty()) {
                 val chosenTracks = remember(currentTrackList, selectedTrackIds) {
                     currentTrackList.filter { it.id in selectedTrackIds }
@@ -520,384 +546,444 @@ fun LibraryScreen(
                             ) {
                                 Icon(Icons.Filled.Edit, contentDescription = strings.batchEditTagsTitle)
                             }
-                            IconButton(onClick = {
-                                onBatchDeleteTracks(chosenTracks.map { it.id })
-                                selectionMode = false
-                                selectedTrackIds = emptySet()
-                            }) {
+                            IconButton(onClick = { showBatchDeleteConfirm = true }) {
                                 Icon(Icons.Filled.DeleteOutline, contentDescription = strings.batchDelete)
                             }
                         }
                     }
                 }
             }
-        }
 
-        when (selectedTab) {
-            LibraryTabMode.PLAYLISTS -> {
-                if (filteredPlaylists.isEmpty()) {
-                    item {
-                        EmptyLibraryNotice(
-                            title = strings.emptyPlaylistsTitle,
-                            subtitle = strings.emptyPlaylistsSubtitle
-                        )
-                    }
-                } else {
-                    items(filteredPlaylists, key = { it.id }) { playlist ->
-                        val interactionSource = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = { onOpenPlaylist(playlist) },
-                            interactionSource = interactionSource,
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp)
-                                .animateItem()
-                                .expressivePressBounce(interactionSource)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(10.dp)
-                            ) {
-                                TrackArtwork(
-                                    artworkResName = playlist.artworkResName,
-                                    artworkUrl = playlist.artworkUrl,
-                                    contentDescription = playlist.name,
-                                    shape = roundedCoverShape,
-                                    modifier = Modifier.size(64.dp)
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = playlist.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${playlist.trackCount} ${strings.tracksCountSuffix} • ${if (playlist.isSpotifySynced) "Spotify" else strings.playlistLocal}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    (slideInHorizontally(tween(175, easing = FastOutSlowInEasing)) {
+                        if (forward) it / 5 else -it / 5
+                    } + fadeIn(tween(150))) togetherWith
+                        (slideOutHorizontally(tween(140, easing = FastOutSlowInEasing)) {
+                            if (forward) -it / 6 else it / 6
+                        } + fadeOut(tween(120)))
+                },
+                label = "libraryTabContent",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) { currentTab ->
+                val tabListState = when (currentTab) {
+                    LibraryTabMode.PLAYLISTS -> playlistsListState
+                    LibraryTabMode.ALBUMS -> albumsListState
+                    LibraryTabMode.ARTISTS -> artistsListState
+                    LibraryTabMode.FOLDERS -> foldersListState
+                    LibraryTabMode.ALL_TRACKS -> allTracksListState
+                    LibraryTabMode.LIKED -> likedListState
+                    LibraryTabMode.DOWNLOADED -> downloadedListState
+                }
+                LazyColumn(
+                    state = tabListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomOverlayPadding + 12.dp)
+                ) {
+                    when (currentTab) {
+                        LibraryTabMode.PLAYLISTS -> {
+                            if (filteredPlaylists.isEmpty()) {
+                                item {
+                                    EmptyLibraryNotice(
+                                        title = strings.emptyPlaylistsTitle,
+                                        subtitle = strings.emptyPlaylistsSubtitle
                                     )
                                 }
-                                if (playlist.id.startsWith("pl_user_")) {
-                                    IconButton(
-                                        onClick = { onDeletePlaylist(playlist.id) },
-                                        modifier = Modifier.minimumInteractiveComponentSize()
+                            } else {
+                                itemsIndexed(
+                                    items = filteredPlaylists,
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "playlist_row" }
+                                ) { idx, playlist ->
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    Surface(
+                                        onClick = { onOpenPlaylist(playlist) },
+                                        interactionSource = interactionSource,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredPlaylists.size),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 1.5.dp)
+                                            .expressivePressBounce(interactionSource, pressedScale = 1.015f)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.DeleteOutline,
-                                            contentDescription = strings.deletePlaylist,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            LibraryTabMode.ALBUMS -> {
-                if (filteredAlbums.isEmpty()) {
-                    item {
-                        EmptyLibraryNotice(
-                            title = strings.emptyTracksTitle,
-                            subtitle = strings.emptyTracksSubtitle
-                        )
-                    }
-                } else {
-                    items(filteredAlbums, key = { "${it.title}_${it.artist}" }) { album ->
-                        CollectionGroupRow(
-                            title = album.title,
-                            subtitle = "${album.artist} • ${album.tracks.size} ${strings.tracksCountSuffix}",
-                            artworkResName = album.artworkResName,
-                            artworkUrl = album.artworkUrl,
-                            fallbackIcon = Icons.Filled.Album,
-                            onClick = { onOpenAlbum(album) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                }
-            }
-
-            LibraryTabMode.ARTISTS -> {
-                if (filteredArtists.isEmpty()) {
-                    item {
-                        EmptyLibraryNotice(
-                            title = strings.emptyTracksTitle,
-                            subtitle = strings.emptyTracksSubtitle
-                        )
-                    }
-                } else {
-                    items(filteredArtists, key = { it.name }) { artist ->
-                        CollectionGroupRow(
-                            title = artist.name,
-                            subtitle = "${artist.tracks.size} ${strings.tracksCountSuffix}",
-                            artworkResName = artist.artworkResName,
-                            artworkUrl = artist.artworkUrl,
-                            fallbackIcon = Icons.Filled.Person,
-                            onClick = { onOpenArtist(artist) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                }
-            }
-
-            LibraryTabMode.FOLDERS -> {
-                if (filteredFolders.isEmpty()) {
-                    item {
-                        EmptyLibraryNotice(
-                            title = strings.emptyTracksTitle,
-                            subtitle = strings.emptyTracksSubtitle
-                        )
-                    }
-                } else if (libraryGridFolders) {
-                    val folderRows = filteredFolders.chunked(folderGridColumns)
-                    items(folderRows, key = { row -> row.joinToString("_") { it.name } }) { rowFolders ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp)
-                                .animateItem()
-                        ) {
-                            rowFolders.forEach { folder ->
-                                val interactionSource = remember { MutableInteractionSource() }
-                                Surface(
-                                    onClick = { onOpenFolder(folder) },
-                                    interactionSource = interactionSource,
-                                    shape = RoundedCornerShape(cardCorner),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .expressivePressBounce(interactionSource)
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.Start,
-                                        modifier = Modifier.padding(14.dp)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(remember { PolygonShape(ExpressivePolygons.Squircle) })
-                                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(10.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Folder,
-                                                contentDescription = folder.name,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(24.dp)
+                                            TrackArtwork(
+                                                artworkResName = playlist.artworkResName,
+                                                artworkUrl = playlist.artworkUrl,
+                                                contentDescription = playlist.name,
+                                                shape = roundedCoverShape,
+                                                maxDecodeSizePx = 180,
+                                                modifier = Modifier.size(64.dp)
                                             )
+                                            Spacer(modifier = Modifier.width(14.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = playlist.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${playlist.trackCount} ${strings.tracksCountSuffix} • ${if (playlist.isSpotifySynced) "Spotify" else strings.playlistLocal}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            if (playlist.id.startsWith("pl_user_")) {
+                                                IconButton(
+                                                    onClick = { playlistPendingDelete = playlist },
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.DeleteOutline,
+                                                        contentDescription = strings.deletePlaylist,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Text(
-                                            text = folder.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${folder.tracks.size} ${strings.tracksCountSuffix}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
                                 }
                             }
-                            repeat(folderGridColumns - rowFolders.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
                         }
-                    }
-                } else {
-                    items(filteredFolders, key = { it.name }) { folder ->
-                        val interactionSource = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = { onOpenFolder(folder) },
-                            interactionSource = interactionSource,
-                            shape = RoundedCornerShape(cardCorner),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp)
-                                .animateItem()
-                                .expressivePressBounce(interactionSource)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(12.dp)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(remember { PolygonShape(ExpressivePolygons.Squircle) })
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Folder,
-                                        contentDescription = folder.name,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(26.dp)
+
+                        LibraryTabMode.ALBUMS -> {
+                            if (filteredAlbums.isEmpty()) {
+                                item(contentType = "empty_notice") {
+                                    EmptyLibraryNotice(
+                                        title = strings.emptyTracksTitle,
+                                        subtitle = strings.emptyTracksSubtitle
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = folder.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${folder.tracks.size} ${strings.tracksCountSuffix}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                itemsIndexed(
+                                    items = filteredAlbums,
+                                    key = { _, it -> "${it.title}_${it.artist}" },
+                                    contentType = { _, _ -> "collection_row" }
+                                ) { idx, album ->
+                                    CollectionGroupRow(
+                                        title = album.title,
+                                        subtitle = "${album.artist} • ${album.tracks.size} ${strings.tracksCountSuffix}",
+                                        artworkResName = album.artworkResName,
+                                        artworkUrl = album.artworkUrl,
+                                        fallbackIcon = Icons.Filled.Album,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredAlbums.size),
+                                        onClick = { onOpenAlbum(album) }
                                     )
                                 }
                             }
                         }
-                    }
-                }
-            }
 
-            LibraryTabMode.ALL_TRACKS -> {
-                if (filteredAllTracks.isEmpty()) {
-                    item {
-                        EmptyLibraryNotice(
-                            title = strings.emptyTracksTitle,
-                            subtitle = strings.emptyTracksSubtitle
-                        )
-                    }
-                } else {
-                    items(filteredAllTracks, key = { it.id }) { track ->
-                        val isCurrent = playbackState.currentTrack?.id == track.id
-                        TrackListRow(
-                            track = track,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && playbackState.isPlaying,
-                            onPlayClick = { onPlayTrack(track, filteredAllTracks) },
-                            onLikeClick = { onLikeTrack(track) },
-                            onDownloadClick = { onDownloadTrack(track) },
-                            onOpenActions = { onOpenTrackActions(track) },
-                            selectionMode = selectionMode,
-                            isSelected = track.id in selectedTrackIds,
-                            onToggleSelect = {
-                                selectionMode = true
-                                selectedTrackIds = if (track.id in selectedTrackIds) {
-                                    selectedTrackIds - track.id
-                                } else {
-                                    selectedTrackIds + track.id
+                        LibraryTabMode.ARTISTS -> {
+                            if (filteredArtists.isEmpty()) {
+                                item(contentType = "empty_notice") {
+                                    EmptyLibraryNotice(
+                                        title = strings.emptyTracksTitle,
+                                        subtitle = strings.emptyTracksSubtitle
+                                    )
                                 }
-                                if (selectedTrackIds.isEmpty()) selectionMode = false
-                            },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                }
-            }
+                            } else {
+                                itemsIndexed(
+                                    items = filteredArtists,
+                                    key = { _, it -> it.name },
+                                    contentType = { _, _ -> "collection_row" }
+                                ) { idx, artist ->
+                                    CollectionGroupRow(
+                                        title = artist.name,
+                                        subtitle = "${artist.tracks.size} ${strings.tracksCountSuffix}",
+                                        artworkResName = artist.artworkResName,
+                                        artworkUrl = artist.artworkUrl,
+                                        fallbackIcon = Icons.Filled.Person,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredArtists.size),
+                                        onClick = { onOpenArtist(artist) }
+                                    )
+                                }
+                            }
+                        }
 
-            LibraryTabMode.LIKED -> {
-                if (filteredLikedTracks.isEmpty()) {
-                    item {
-                        EmptyLibraryNotice(
-                            title = strings.emptyLikedTitle,
-                            subtitle = strings.emptyLikedSubtitle
-                        )
-                    }
-                } else {
-                    items(filteredLikedTracks, key = { it.id }) { track ->
-                        val isCurrent = playbackState.currentTrack?.id == track.id
-                        TrackListRow(
-                            track = track,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && playbackState.isPlaying,
-                            onPlayClick = { onPlayTrack(track, filteredLikedTracks) },
-                            onLikeClick = { onLikeTrack(track) },
-                            onDownloadClick = { onDownloadTrack(track) },
-                            onOpenActions = { onOpenTrackActions(track) },
-                            selectionMode = selectionMode,
-                            isSelected = track.id in selectedTrackIds,
-                            onToggleSelect = {
-                                selectionMode = true
-                                selectedTrackIds = if (track.id in selectedTrackIds) {
-                                    selectedTrackIds - track.id
-                                } else {
-                                    selectedTrackIds + track.id
+                        LibraryTabMode.FOLDERS -> {
+                            if (filteredFolders.isEmpty()) {
+                                item(contentType = "empty_notice") {
+                                    EmptyLibraryNotice(
+                                        title = strings.emptyTracksTitle,
+                                        subtitle = strings.emptyTracksSubtitle
+                                    )
                                 }
-                                if (selectedTrackIds.isEmpty()) selectionMode = false
-                            },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-                }
-            }
+                            } else if (libraryGridFolders) {
+                                items(
+                                    items = folderRows,
+                                    key = { row -> row.joinToString("_") { it.name } },
+                                    contentType = { "folder_grid_row" }
+                                ) { rowFolders ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 5.dp)
+                                    ) {
+                                        rowFolders.forEach { folder ->
+                                            val interactionSource = remember { MutableInteractionSource() }
+                                            Surface(
+                                                onClick = { onOpenFolder(folder) },
+                                                interactionSource = interactionSource,
+                                                shape = folderCardShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.Start,
+                                                    modifier = Modifier.padding(14.dp)
+                                                ) {
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .size(46.dp)
+                                                            .clip(folderSquircleShape)
+                                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Folder,
+                                                            contentDescription = folder.name,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(24.dp)
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.height(10.dp))
+                                                    Text(
+                                                        text = folder.name,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${folder.tracks.size} ${strings.tracksCountSuffix}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        repeat(folderGridColumns - rowFolders.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                itemsIndexed(
+                                    items = filteredFolders,
+                                    key = { _, it -> it.name },
+                                    contentType = { _, _ -> "folder_row" }
+                                ) { idx, folder ->
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    Surface(
+                                        onClick = { onOpenFolder(folder) },
+                                        interactionSource = interactionSource,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredFolders.size),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 1.5.dp)
+                                            .expressivePressBounce(interactionSource, pressedScale = 1.015f)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(12.dp)
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(54.dp)
+                                                    .clip(folderSquircleShape)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Folder,
+                                                    contentDescription = folder.name,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(14.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = folder.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${folder.tracks.size} ${strings.tracksCountSuffix}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
-            LibraryTabMode.DOWNLOADED -> {
-                if (filteredDownloadedTracks.isEmpty()) {
-                    item {
-                        EmptyLibraryNotice(
-                            title = strings.emptyDownloadedTitle,
-                            subtitle = strings.emptyDownloadedSubtitle
-                        )
-                    }
-                } else {
-                    items(filteredDownloadedTracks, key = { it.id }) { track ->
-                        val isCurrent = playbackState.currentTrack?.id == track.id
-                        TrackListRow(
-                            track = track,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && playbackState.isPlaying,
-                            onPlayClick = { onPlayTrack(track, filteredDownloadedTracks) },
-                            onLikeClick = { onLikeTrack(track) },
-                            onDownloadClick = { onDownloadTrack(track) },
-                            onOpenActions = { onOpenTrackActions(track) },
-                            selectionMode = selectionMode,
-                            isSelected = track.id in selectedTrackIds,
-                            onToggleSelect = {
-                                selectionMode = true
-                                selectedTrackIds = if (track.id in selectedTrackIds) {
-                                    selectedTrackIds - track.id
-                                } else {
-                                    selectedTrackIds + track.id
+                        LibraryTabMode.ALL_TRACKS -> {
+                            if (filteredAllTracks.isEmpty()) {
+                                item(contentType = "empty_notice") {
+                                    EmptyLibraryNotice(
+                                        title = strings.emptyTracksTitle,
+                                        subtitle = strings.emptyTracksSubtitle
+                                    )
                                 }
-                                if (selectedTrackIds.isEmpty()) selectionMode = false
-                            },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
+                            } else {
+                                itemsIndexed(
+                                    items = filteredAllTracks,
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
+                                    val isCurrent = playbackState.currentTrack?.id == track.id
+                                    TrackListRow(
+                                        track = track,
+                                        isCurrent = isCurrent,
+                                        isPlaying = isCurrent && playbackState.isPlaying,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredAllTracks.size),
+                                        onPlayClick = { onPlayTrack(track, filteredAllTracks) },
+                                        onLikeClick = { onLikeTrack(track) },
+                                        onDownloadClick = { onDownloadTrack(track) },
+                                        onOpenActions = { onOpenTrackActions(track) },
+                                        onAddToQueueNextClick = { onAddToQueueNext(track) },
+                                        selectionMode = selectionMode,
+                                        isSelected = track.id in selectedTrackIds,
+                                        onToggleSelect = {
+                                            selectionMode = true
+                                            selectedTrackIds = if (track.id in selectedTrackIds) {
+                                                selectedTrackIds - track.id
+                                            } else {
+                                                selectedTrackIds + track.id
+                                            }
+                                            if (selectedTrackIds.isEmpty()) selectionMode = false
+                                        },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                        }
+
+                        LibraryTabMode.LIKED -> {
+                            if (filteredLikedTracks.isEmpty()) {
+                                item(contentType = "empty_notice") {
+                                    EmptyLibraryNotice(
+                                        title = strings.emptyLikedTitle,
+                                        subtitle = strings.emptyLikedSubtitle
+                                    )
+                                }
+                            } else {
+                                itemsIndexed(
+                                    items = filteredLikedTracks,
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
+                                    val isCurrent = playbackState.currentTrack?.id == track.id
+                                    TrackListRow(
+                                        track = track,
+                                        isCurrent = isCurrent,
+                                        isPlaying = isCurrent && playbackState.isPlaying,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredLikedTracks.size),
+                                        onPlayClick = { onPlayTrack(track, filteredLikedTracks) },
+                                        onLikeClick = { onLikeTrack(track) },
+                                        onDownloadClick = { onDownloadTrack(track) },
+                                        onOpenActions = { onOpenTrackActions(track) },
+                                        onAddToQueueNextClick = { onAddToQueueNext(track) },
+                                        selectionMode = selectionMode,
+                                        isSelected = track.id in selectedTrackIds,
+                                        onToggleSelect = {
+                                            selectionMode = true
+                                            selectedTrackIds = if (track.id in selectedTrackIds) {
+                                                selectedTrackIds - track.id
+                                            } else {
+                                                selectedTrackIds + track.id
+                                            }
+                                            if (selectedTrackIds.isEmpty()) selectionMode = false
+                                        },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                        }
+
+                        LibraryTabMode.DOWNLOADED -> {
+                            if (filteredDownloadedTracks.isEmpty()) {
+                                item(contentType = "empty_notice") {
+                                    EmptyLibraryNotice(
+                                        title = strings.emptyDownloadedTitle,
+                                        subtitle = strings.emptyDownloadedSubtitle
+                                    )
+                                }
+                            } else {
+                                itemsIndexed(
+                                    items = filteredDownloadedTracks,
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
+                                    val isCurrent = playbackState.currentTrack?.id == track.id
+                                    TrackListRow(
+                                        track = track,
+                                        isCurrent = isCurrent,
+                                        isPlaying = isCurrent && playbackState.isPlaying,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredDownloadedTracks.size),
+                                        onPlayClick = { onPlayTrack(track, filteredDownloadedTracks) },
+                                        onLikeClick = { onLikeTrack(track) },
+                                        onDownloadClick = { onDownloadTrack(track) },
+                                        onOpenActions = { onOpenTrackActions(track) },
+                                        onAddToQueueNextClick = { onAddToQueueNext(track) },
+                                        selectionMode = selectionMode,
+                                        isSelected = track.id in selectedTrackIds,
+                                        onToggleSelect = {
+                                            selectionMode = true
+                                            selectedTrackIds = if (track.id in selectedTrackIds) {
+                                                selectedTrackIds - track.id
+                                            } else {
+                                                selectedTrackIds + track.id
+                                            }
+                                            if (selectedTrackIds.isEmpty()) selectionMode = false
+                                        },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        val showScrollTrack by remember(showScrollbar) {
-            derivedStateOf { showScrollbar && (listState.canScrollForward || listState.canScrollBackward) }
+        val showScrollTrack by remember(showScrollbar, selectedTab) {
+            derivedStateOf { showScrollbar && (activeListState.canScrollForward || activeListState.canScrollBackward) }
         }
-        val scrollFraction by remember {
+        val scrollFraction by remember(selectedTab) {
             derivedStateOf {
-                val totalItems = listState.layoutInfo.totalItemsCount.coerceAtLeast(1)
-                (listState.firstVisibleItemIndex.toFloat() / totalItems.toFloat()).coerceIn(0f, 1f)
+                val totalItems = activeListState.layoutInfo.totalItemsCount.coerceAtLeast(1)
+                (activeListState.firstVisibleItemIndex.toFloat() / totalItems.toFloat()).coerceIn(0f, 1f)
             }
         }
         if (showScrollTrack) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp, top = 80.dp, bottom = bottomOverlayPadding + 16.dp)
+                    .padding(end = 4.dp, top = 120.dp, bottom = bottomOverlayPadding + 16.dp)
                     .width(4.dp)
                     .fillMaxHeight()
             ) {
@@ -923,6 +1009,39 @@ fun LibraryScreen(
             }
         )
     }
+
+    if (showBatchDeleteConfirm && selectedTrackIds.isNotEmpty()) {
+        val count = selectedTrackIds.size
+        VolnaConfirmDialog(
+            title = "${strings.deleteBatchConfirmTitle} ($count)",
+            message = strings.deleteBatchConfirmMsg,
+            confirmLabel = strings.confirmDeleteBtn,
+            cancelLabel = strings.cancelBtn,
+            isDestructive = true,
+            onConfirm = {
+                onBatchDeleteTracks(selectedTrackIds.toList())
+                showBatchDeleteConfirm = false
+                selectionMode = false
+                selectedTrackIds = emptySet()
+            },
+            onDismiss = { showBatchDeleteConfirm = false }
+        )
+    }
+
+    playlistPendingDelete?.let { pl ->
+        VolnaConfirmDialog(
+            title = strings.deletePlaylistConfirmTitle,
+            message = "${pl.name}\n\n${strings.deletePlaylistConfirmMsg}",
+            confirmLabel = strings.confirmDeleteBtn,
+            cancelLabel = strings.cancelBtn,
+            isDestructive = true,
+            onConfirm = {
+                onDeletePlaylist(pl.id)
+                playlistPendingDelete = null
+            },
+            onDismiss = { playlistPendingDelete = null }
+        )
+    }
 }
 
 @Composable
@@ -939,9 +1058,16 @@ private fun LibraryActionCard(
     val interactionSource = remember { MutableInteractionSource() }
     val scope = rememberCoroutineScope()
     val iconRotation = remember { Animatable(0f) }
-    val resolvedShape = if (badgeShape == RoundedCornerShape(12.dp)) {
-        remember { PolygonShape(ExpressivePolygons.Squircle) }
-    } else badgeShape
+    val resolvedShape = badgeShape
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val badgeMorph = remember { Morph(ExpressivePolygons.Squircle, ExpressivePolygons.Cookie8) }
+    val badgePathBuffer = remember { MorphPathBuffer() }
+    val badgeMorphProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.40f, stiffness = Spring.StiffnessMediumLow),
+        label = "libActionBadgeMorph"
+    )
+    val badgeColor = contentColor.copy(alpha = 0.14f)
 
     Surface(
         onClick = {
@@ -950,7 +1076,7 @@ private fun LibraryActionCard(
                     iconRotation.animateTo(
                         targetValue = iconRotation.value + 90f,
                         animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            dampingRatio = 0.42f,
                             stiffness = Spring.StiffnessMediumLow
                         )
                     )
@@ -964,7 +1090,7 @@ private fun LibraryActionCard(
         contentColor = contentColor,
         modifier = modifier
             .height(60.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 1.045f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.06f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
@@ -977,8 +1103,23 @@ private fun LibraryActionCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(resolvedShape)
-                    .background(contentColor.copy(alpha = 0.14f))
+                    .then(
+                        if (badgeShape == RoundedCornerShape(12.dp)) {
+                            Modifier.drawBehind {
+                                val path = badgePathBuffer.build(
+                                    morph = badgeMorph,
+                                    progress = badgeMorphProgress,
+                                    width = size.width,
+                                    height = size.height
+                                )
+                                drawPath(path = path, color = badgeColor)
+                            }
+                        } else {
+                            Modifier
+                                .clip(resolvedShape)
+                                .background(badgeColor)
+                        }
+                    )
             ) {
                 Icon(
                     imageVector = icon,
@@ -1010,19 +1151,20 @@ private fun CollectionGroupRow(
     artworkUrl: String?,
     fallbackIcon: ImageVector,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(20.dp)
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
-            .expressivePressBounce(interactionSource)
+            .padding(horizontal = 16.dp, vertical = 1.5.dp)
+            .expressivePressBounce(interactionSource, pressedScale = 1.015f)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1034,6 +1176,7 @@ private fun CollectionGroupRow(
                     artworkUrl = artworkUrl,
                     contentDescription = title,
                     shape = RoundedCornerShape(16.dp),
+                    maxDecodeSizePx = 180,
                     modifier = Modifier.size(58.dp)
                 )
             } else {
@@ -1124,43 +1267,44 @@ private fun CreatePlaylistDialog(
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
-    AlertDialog(
+    VolnaPixelDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.newPlaylist, style = MaterialTheme.typography.headlineSmall) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(strings.playlistNameLabel) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text(strings.playlistDescLabel) },
-                    maxLines = 2,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+        title = strings.newPlaylist,
+        badgeIcon = Icons.AutoMirrored.Filled.PlaylistAdd,
+        badgeColor = MaterialTheme.colorScheme.primaryContainer,
+        badgeTint = MaterialTheme.colorScheme.primary,
+        dismissButton = {
+            FilledTonalButton(onClick = onDismiss, shape = CircleShape) {
+                Text(strings.cancelBtn)
             }
         },
         confirmButton = {
             Button(
                 onClick = { if (name.isNotBlank()) onCreate(name, description) },
-                enabled = name.isNotBlank()
+                enabled = name.isNotBlank(),
+                shape = CircleShape
             ) {
-                Text(strings.createBtn)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn)
+                Text(strings.createBtn, fontWeight = FontWeight.Bold)
             }
         }
-    )
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(strings.playlistNameLabel) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = description,
+            onValueChange = { description = it },
+            label = { Text(strings.playlistDescLabel) },
+            maxLines = 2,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1203,6 +1347,7 @@ fun AddToPlaylistSheet(
                         artworkUrl = playlist.artworkUrl,
                         contentDescription = playlist.name,
                         shape = RoundedCornerShape(12.dp),
+                        maxDecodeSizePx = 180,
                         modifier = Modifier.size(44.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))

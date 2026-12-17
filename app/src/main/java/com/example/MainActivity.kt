@@ -15,50 +15,56 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Waves
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,10 +83,13 @@ import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -102,6 +111,7 @@ import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.data.StorageBreakdown
 import com.example.data.local.DeviceEqProfile
 import com.example.data.local.VolnaSettingsState
 import com.example.data.model.AlbumGroup
@@ -117,17 +127,24 @@ import com.example.data.model.TrackSource
 import com.example.data.model.VolnaWrappedSummary
 import com.example.player.AudioCapabilitiesReport
 import com.example.player.AudioEffectsState
+import com.example.player.AudioMeterSnapshot
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.ui.VolnaViewModel
 import com.example.ui.components.AnimatedBottomNavIcon
 import com.example.ui.components.FloatingPixelNavPill
+import com.example.ui.components.LiveAnimatedWaveBadge
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.LocalHapticsEnabled
 import com.example.ui.components.NavTabItem
 import com.example.ui.components.NavTabKind
+import com.example.ui.components.PixelGroupedInfoRow
 import com.example.ui.components.TabPerspectiveTurnContainer
 import com.example.ui.components.TrackActionSheet
 import com.example.ui.components.VolnaBackdropHostLayout
+import com.example.ui.components.VolnaBottomToastHost
+import com.example.ui.components.VolnaPixelDialog
+import com.example.ui.components.VolnaToastEvent
+import com.example.ui.components.pixelGroupShape
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.rememberAppStrings
@@ -141,12 +158,10 @@ import com.example.ui.screens.BookmarksBottomSheet
 import com.example.ui.screens.CollectionTracksScreen
 import com.example.ui.screens.EqualizerBottomSheet
 import com.example.ui.screens.ExpressiveMiniPlayer
-import com.example.ui.screens.FloatingWrappedBottomPill
 import com.example.ui.screens.FullScreenPlayerOverlay
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LibraryTabMode
-import com.example.ui.screens.ListeningInsightsSheet
 import com.example.ui.screens.MusicSettingsActions
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PlaybackSettingsActions
@@ -165,6 +180,7 @@ import com.example.ui.screens.WrappedStoryDialog
 import com.example.ui.theme.VolnaTheme
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -337,14 +353,12 @@ private class VolnaUiBridge(
     var isSyncingSpotify by mutableStateOf(false)
     var isScanningFolders by mutableStateOf(false)
     var offlineStorageBytes by mutableLongStateOf(0L)
+    var storageBreakdown by mutableStateOf(StorageBreakdown())
     var playbackState by mutableStateOf(PlaybackUiState())
     var listPlaybackState by mutableStateOf(PlaybackUiState())
-    var eqState by mutableStateOf(AudioEffectsState())
-    var savedDeviceProfiles by mutableStateOf<Map<String, DeviceEqProfile>>(emptyMap())
     var authState by mutableStateOf(SpotifyAuthState())
     var bluetoothInfo by mutableStateOf(BluetoothAudioDeviceInfo())
-    var wrappedSummary by mutableStateOf(VolnaWrappedSummary())
-    var audioCapabilities by mutableStateOf(AudioCapabilitiesReport())
+    var audioMeter by mutableStateOf(AudioMeterSnapshot())
     var totalPlays by mutableIntStateOf(0)
     var topFormat by mutableStateOf("FLAC")
 
@@ -352,14 +366,14 @@ private class VolnaUiBridge(
     var playerOpenWithLyrics by mutableStateOf(false)
     var showQueueSheet by mutableStateOf(false)
     var showEqualizerSheet by mutableStateOf(false)
+    var showBluetoothSheet by mutableStateOf(false)
     var showSleepTimerSheet by mutableStateOf(false)
-    var showInsightsSheet by mutableStateOf(false)
     var showBookmarksSheet by mutableStateOf(false)
     var showWrappedSheet by mutableStateOf(false)
     var showVersionDialog by mutableStateOf(false)
     var showOnboarding by mutableStateOf(false)
     var onboardingChecked by mutableStateOf(false)
-    var wrappedBannerDismissed by mutableStateOf(false)
+    var deviceAutoScanChecked by mutableStateOf(false)
     var activeTrackActionSheet by mutableStateOf<Track?>(null)
     var tracksForPlaylistAdd by mutableStateOf<List<Track>>(emptyList())
     var tracksForBatchEditor by mutableStateOf<List<Track>>(emptyList())
@@ -403,7 +417,7 @@ private fun VolnaAppRoot(
     val haptics = LocalHapticFeedback.current
     val strings = rememberAppStrings()
     val navController = rememberNavController()
-    val snackbarHostState = remember { SnackbarHostState() }
+    var activeToast by remember { mutableStateOf<VolnaToastEvent?>(null) }
     val bridge = remember {
         VolnaUiBridge(settingsState, strings).apply {
             activeTabIndex = when (settingsState.defaultStartTab) {
@@ -434,16 +448,14 @@ private fun VolnaAppRoot(
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val isSearchingSpotify by viewModel.isSearchingSpotify.collectAsStateWithLifecycle()
     val isSyncingSpotify by viewModel.isSyncingSpotify.collectAsStateWithLifecycle()
+    val isSearchingLyrics by viewModel.isSearchingLyrics.collectAsStateWithLifecycle()
     val isScanningFolders by viewModel.isScanningFolders.collectAsStateWithLifecycle()
     val offlineStorageBytes by viewModel.offlineStorageBytes.collectAsStateWithLifecycle()
+    val storageBreakdown by viewModel.storageBreakdown.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-    val eqState by viewModel.audioEffectsState.collectAsStateWithLifecycle()
-    val savedDeviceProfiles by viewModel.savedDeviceProfiles.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val bluetoothInfo by viewModel.bluetoothDeviceInfo.collectAsStateWithLifecycle()
-    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
-    val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
-    val audioCapabilities by viewModel.audioCapabilities.collectAsStateWithLifecycle()
+    val audioMeter by viewModel.audioMeter.collectAsStateWithLifecycle()
     val hasLoadedSettings by viewModel.hasLoadedSettings.collectAsStateWithLifecycle()
 
     LaunchedEffect(hasLoadedSettings, settingsState.hasCompletedOnboarding) {
@@ -453,6 +465,15 @@ private fun VolnaAppRoot(
                 bridge.showOnboarding = true
             }
         }
+    }
+
+    if (!hasLoadedSettings || !bridge.onboardingChecked) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+        return
     }
 
     DisposableEffect(Unit) {
@@ -498,9 +519,25 @@ private fun VolnaAppRoot(
         }
     }
 
+    val audioReadPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val audioPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.scanDeviceAudioLibrary(showMessageIfZero = false)
+        }
+    }
 
     val bluetoothPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -521,6 +558,23 @@ private fun VolnaAppRoot(
         }
     }
 
+    LaunchedEffect(hasLoadedSettings, settingsState.hasCompletedOnboarding, bridge.showOnboarding) {
+        if (hasLoadedSettings && settingsState.hasCompletedOnboarding && !bridge.showOnboarding && !bridge.deviceAutoScanChecked) {
+            bridge.deviceAutoScanChecked = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                audioReadPermission
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                if (settingsState.autoScanEnabled) {
+                    viewModel.scanDeviceAudioLibrary(showMessageIfZero = false)
+                }
+            } else {
+                audioPermLauncher.launch(audioReadPermission)
+            }
+        }
+    }
+
     fun handleBluetoothChipClick() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val granted = ContextCompat.checkSelfPermission(
@@ -533,7 +587,7 @@ private fun VolnaAppRoot(
             }
         }
         viewModel.refreshBluetoothState()
-        bridge.showEqualizerSheet = true
+        bridge.showBluetoothSheet = true
     }
 
     val audioPickerLauncher = rememberLauncherForActivityResult(
@@ -564,6 +618,14 @@ private fun VolnaAppRoot(
         if (uri != null) viewModel.importBackup(uri)
     }
 
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.updateCustomAvatarFromUri(uri)
+        }
+    }
+
     val supportedAudioMimes = remember {
         arrayOf(
             "audio/*",
@@ -581,8 +643,16 @@ private fun VolnaAppRoot(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+        viewModel.toastEvents.collect { event ->
+            activeToast = event
+        }
+    }
+
+    LaunchedEffect(activeToast?.id) {
+        val current = activeToast ?: return@LaunchedEffect
+        delay(if (current.actionLabel != null) 4500L else 3200L)
+        if (activeToast?.id == current.id) {
+            activeToast = null
         }
     }
 
@@ -675,7 +745,9 @@ private fun VolnaAppRoot(
 
     fun openSettingsScreen() {
         viewModel.refreshOfflineStorageSize()
-        viewModel.refreshAudioCapabilities()
+        if (viewModel.audioCapabilities.value.outputDevices.isEmpty()) {
+            viewModel.refreshAudioCapabilities()
+        }
         navController.navigate(SettingsRoute) {
             launchSingleTop = true
         }
@@ -694,9 +766,9 @@ private fun VolnaAppRoot(
     }
 
     val animDuration = when (settingsState.animationsLevel) {
-        "minimal" -> 110
-        "standard" -> 200
-        else -> 280
+        "minimal" -> 120
+        "standard" -> 235
+        else -> 300
     }
 
     val totalPlays = remember(allTracks) { allTracks.sumOf { it.playCount } }
@@ -725,6 +797,7 @@ private fun VolnaAppRoot(
             onToggleAbLoop = viewModel::toggleAbLoopPoint,
             onClearAbLoop = viewModel::clearAbLoop,
             onSaveLyrics = viewModel::updateTrackLyrics,
+            onFindLyricsOnline = viewModel::fetchOnlineLyrics,
             onOpenQueue = { bridge.showQueueSheet = true },
             onOpenEqualizer = { bridge.showEqualizerSheet = true },
             onOpenSleepTimer = { bridge.showSleepTimerSheet = true },
@@ -737,6 +810,17 @@ private fun VolnaAppRoot(
             music = MusicSettingsActions(
                 onToggleAutoScan = viewModel::setAutoScanEnabled,
                 onAddWatchedFolder = { folderPickerLauncher.launch(null) },
+                onScanDeviceAudio = {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        audioReadPermission
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        viewModel.scanDeviceAudioLibrary(showMessageIfZero = true)
+                    } else {
+                        audioPermLauncher.launch(audioReadPermission)
+                    }
+                },
                 onRescanFolders = { viewModel.rescanWatchedFolders(showMessageIfZero = true) },
                 onRescanAllLrc = viewModel::rescanAllLrcAndMetadata,
                 onRebuildDb = viewModel::rebuildDatabaseIndex,
@@ -781,7 +865,11 @@ private fun VolnaAppRoot(
                 onNavBarCornerRadiusChange = viewModel::setNavBarCornerRadiusDp,
                 onToggleImmersiveLyricsMode = viewModel::setImmersiveLyricsMode,
                 onSelectDefaultStartTab = viewModel::setDefaultStartTab,
-                onToggleLibraryGridFolders = viewModel::setLibraryGridFolders
+                onToggleLibraryGridFolders = viewModel::setLibraryGridFolders,
+                onTogglePlaylistCoverZoomOnPause = viewModel::setPlaylistCoverZoomOnPause,
+                onTogglePlayerVisualizer = viewModel::setPlayerVisualizerEnabled,
+                onSelectPlayerVisualizerStyle = viewModel::setPlayerVisualizerStyle,
+                onToggleMotionBlur = viewModel::setMotionBlurEnabled
             ),
             playback = PlaybackSettingsActions(
                 onSelectAudioQuality = viewModel::setAudioQuality,
@@ -814,6 +902,7 @@ private fun VolnaAppRoot(
                 onResetDsp = viewModel::resetDspToFlat,
                 onRefreshCapabilities = viewModel::refreshAudioCapabilities,
                 onClearCache = viewModel::clearDownloadedCache,
+                onClearCoverCache = viewModel::clearCoverArtCache,
                 onClearSearchHistory = viewModel::clearSearchHistory,
                 onExportBackup = { backupExportLauncher.launch("volna_backup.json") },
                 onImportBackup = { backupImportLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -821,6 +910,7 @@ private fun VolnaAppRoot(
                 onSyncSpotify = viewModel::syncSpotifyLibrary,
                 onDisconnectSpotify = viewModel::disconnectSpotify,
                 onSaveCustomSpotifyClientId = viewModel::setCustomSpotifyClientId,
+                onSaveAndConnectSpotify = viewModel::saveClientIdAndConnectSpotify,
                 onOpenWelcomeScreen = { bridge.showOnboarding = true }
             )
         )
@@ -874,25 +964,26 @@ private fun VolnaAppRoot(
             }
         }
 
-        val bottomOverlayPadding = when {
+        val sysNavBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomOverlayPadding = sysNavBottomInset + when {
             isLandscapeTablet -> {
                 if (hasBottomNav || hasMiniPlayer) {
-                    if (settingsState.navBarCompact) 74.dp else 86.dp
+                    if (settingsState.navBarCompact) 76.dp else 88.dp
                 } else {
-                    24.dp
+                    16.dp
                 }
             }
             hasBottomNav && hasMiniPlayer -> {
                 val navH = if (settingsState.navBarStyle == "pill") {
                     if (settingsState.navBarCompact) 66.dp else 78.dp
                 } else {
-                    if (settingsState.navBarCompact) 74.dp else 92.dp
+                    if (settingsState.navBarCompact) 74.dp else 90.dp
                 }
                 navH + 84.dp
             }
             hasBottomNav -> if (settingsState.navBarCompact) 68.dp else 84.dp
             hasMiniPlayer -> 92.dp
-            else -> 24.dp
+            else -> 16.dp
         }
 
         SideEffect {
@@ -930,48 +1021,45 @@ private fun VolnaAppRoot(
             bridge.isSyncingSpotify = isSyncingSpotify
             bridge.isScanningFolders = isScanningFolders
             bridge.offlineStorageBytes = offlineStorageBytes
+            bridge.storageBreakdown = storageBreakdown
             bridge.playbackState = playbackState
             bridge.listPlaybackState = listPlaybackState
-            bridge.eqState = eqState
-            bridge.savedDeviceProfiles = savedDeviceProfiles
             bridge.authState = authState
             bridge.bluetoothInfo = bluetoothInfo
-            bridge.wrappedSummary = wrappedSummary
-            bridge.audioCapabilities = audioCapabilities
+            bridge.audioMeter = audioMeter
             bridge.totalPlays = totalPlays
             bridge.topFormat = topFormat
         }
 
         var backdropHost by remember { mutableStateOf<VolnaBackdropHostLayout?>(null) }
 
-        LaunchedEffect(
-            backdropHost,
-            hasMiniPlayer,
-            hasLiveBackdropBlur,
-            settingsState.blurRadiusDp,
-            bridge.miniLeft,
-            bridge.miniTop,
-            bridge.miniRight,
-            bridge.miniBottom
-        ) {
+        LaunchedEffect(backdropHost) {
             backdropHost?.updateMiniPlayerBlurSpec(
-                enabled = hasMiniPlayer && hasLiveBackdropBlur,
-                radiusPx = with(density) { settingsState.blurRadiusDp.coerceIn(10f, 30f).dp.toPx() },
-                cornerRadiusPx = with(density) { 22.dp.toPx() },
-                windowLeft = bridge.miniLeft,
-                windowTop = bridge.miniTop,
-                windowRight = bridge.miniRight,
-                windowBottom = bridge.miniBottom
+                enabled = false,
+                radiusPx = 0f,
+                cornerRadiusPx = 0f,
+                windowLeft = 0f,
+                windowTop = 0f,
+                windowRight = 0f,
+                windowBottom = 0f
+            )
+            backdropHost?.updateNavBarBlurSpec(
+                enabled = false,
+                radiusPx = 0f,
+                cornerRadiusPx = 0f,
+                windowLeft = 0f,
+                windowTop = 0f,
+                windowRight = 0f,
+                windowBottom = 0f
             )
         }
 
-        val anyOverlayOrSheetOpen = bridge.isPlayerExpanded ||
-            bridge.showOnboarding ||
+        val anyOverlayOrSheetOpen = bridge.showOnboarding ||
             bridge.showWrappedSheet ||
             bridge.showQueueSheet ||
             bridge.showEqualizerSheet ||
+            bridge.showBluetoothSheet ||
             bridge.showSleepTimerSheet ||
-            bridge.showInsightsSheet ||
             bridge.showBookmarksSheet ||
             bridge.showVersionDialog ||
             bridge.activeTrackActionSheet != null ||
@@ -981,40 +1069,23 @@ private fun VolnaAppRoot(
             bridge.trackForEditor != null
 
         val overlayBlurFraction by animateFloatAsState(
-            targetValue = if (anyOverlayOrSheetOpen && hasLiveBackdropBlur) 1f else 0f,
+            targetValue = if (anyOverlayOrSheetOpen && hasLiveBackdropBlur && !bridge.isPlayerExpanded) 1f else 0f,
             animationSpec = tween(
-                durationMillis = if (settingsState.animationsLevel == "minimal") 110 else 280
+                durationMillis = if (settingsState.animationsLevel == "minimal") 110 else 240
             ),
             label = "overlayBackdropBlur"
         )
 
-        LaunchedEffect(backdropHost, overlayBlurFraction, settingsState.blurRadiusDp) {
-            backdropHost?.setBackgroundBlurFraction(
-                fraction = overlayBlurFraction,
-                maxRadiusDp = settingsState.blurRadiusDp.coerceIn(10f, 26f)
-            )
-        }
-
         LaunchedEffect(
             backdropHost,
-            hasBottomNav,
-            hasLiveBackdropBlur,
+            overlayBlurFraction,
             settingsState.blurRadiusDp,
-            settingsState.navBarCornerRadiusDp,
-            settingsState.navBarStyle,
-            bridge.navLeft,
-            bridge.navTop,
-            bridge.navRight,
-            bridge.navBottom
+            bridge.isPlayerExpanded
         ) {
-            backdropHost?.updateNavBarBlurSpec(
-                enabled = hasBottomNav && hasLiveBackdropBlur,
-                radiusPx = with(density) { settingsState.blurRadiusDp.coerceIn(10f, 30f).dp.toPx() },
-                cornerRadiusPx = with(density) { settingsState.navBarCornerRadiusDp.coerceIn(12f, 34f).dp.toPx() },
-                windowLeft = bridge.navLeft,
-                windowTop = bridge.navTop,
-                windowRight = bridge.navRight,
-                windowBottom = bridge.navBottom
+            backdropHost?.setBackgroundBlurFraction(
+                fraction = if (bridge.isPlayerExpanded) 0f else overlayBlurFraction,
+                maxRadiusDp = settingsState.blurRadiusDp.coerceIn(10f, 26f),
+                isOpaqueFullOverlay = bridge.isPlayerExpanded
             )
         }
 
@@ -1045,12 +1116,33 @@ private fun VolnaAppRoot(
                                                 .weight(1f)
                                                 .fillMaxHeight()
                                         ) {
+                                            val motionBlurDp = remember { Animatable(0f) }
+                                            LaunchedEffect(bridge.activeTabIndex, bridge.settingsState.motionBlurEnabled, bridge.settingsState.blurEnabled, animLv) {
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                                    bridge.settingsState.motionBlurEnabled &&
+                                                    bridge.settingsState.blurEnabled &&
+                                                    animLv != "minimal"
+                                                ) {
+                                                    motionBlurDp.snapTo(6f)
+                                                    motionBlurDp.animateTo(0f, tween(175, easing = FastOutSlowInEasing))
+                                                } else if (motionBlurDp.value != 0f) {
+                                                    motionBlurDp.snapTo(0f)
+                                                }
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopCenter)
                                                     .widthIn(max = if (bridge.showDockedSplitPlayer) 860.dp else 980.dp)
                                                     .fillMaxSize()
+                                                    .then(
+                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && motionBlurDp.value > 0.25f) {
+                                                            Modifier.blur(motionBlurDp.value.dp)
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    )
                                             ) {
+                                                val pixelEase = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
                                                 NavHost(
                                                     navController = navController,
                                                     startDestination = startDestinationRoute,
@@ -1065,25 +1157,34 @@ private fun VolnaAppRoot(
                                                             tabSign != null && transStyle == "scale" -> {
                                                                 fadeIn(tween(dur)) + scaleIn(
                                                                     initialScale = 0.94f,
-                                                                    animationSpec = tween(dur, easing = FastOutSlowInEasing)
+                                                                    animationSpec = tween(dur, easing = pixelEase)
                                                                 )
                                                             }
                                                             tabSign != null -> {
                                                                 slideInHorizontally(
-                                                                    tween(dur, easing = FastOutSlowInEasing)
-                                                                ) { (it * 0.45f).roundToInt() * tabSign } +
-                                                                    fadeIn(tween((dur * 0.85f).toInt()))
+                                                                    tween(dur, easing = pixelEase)
+                                                                ) { (it * 0.24f).roundToInt() * tabSign } +
+                                                                    fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                    scaleIn(
+                                                                        initialScale = 0.965f,
+                                                                        animationSpec = tween(dur, easing = pixelEase)
+                                                                    )
                                                             }
                                                             else -> {
                                                                 slideInHorizontally(
-                                                                    tween(dur, easing = FastOutSlowInEasing)
-                                                                ) { it / 3 } + fadeIn(tween(dur))
+                                                                    tween(dur, easing = pixelEase)
+                                                                ) { (it * 0.28f).roundToInt() } +
+                                                                    fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                    scaleIn(
+                                                                        initialScale = 0.965f,
+                                                                        animationSpec = tween(dur, easing = pixelEase)
+                                                                    )
                                                             }
                                                         }
                                                     },
                                                     exitTransition = {
                                                         val transStyle = bridge.settingsState.navTransitionStyle
-                                                        val outDur = (dur * 0.85f).toInt()
+                                                        val outDur = (dur * 0.82f).toInt()
                                                         val tabSign = computeDirectionalSlideSign(
                                                             tabIndexForRoute(initialState.destination.route),
                                                             tabIndexForRoute(targetState.destination.route)
@@ -1093,14 +1194,19 @@ private fun VolnaAppRoot(
                                                                 fadeOut(tween(outDur))
                                                             tabSign != null -> {
                                                                 slideOutHorizontally(
-                                                                    tween(outDur, easing = FastOutSlowInEasing)
-                                                                ) { -(it * 0.35f).roundToInt() * tabSign } +
-                                                                    fadeOut(tween((outDur * 0.90f).toInt()))
+                                                                    tween(outDur, easing = pixelEase)
+                                                                ) { -(it * 0.14f).roundToInt() * tabSign } +
+                                                                    fadeOut(tween((outDur * 0.85f).toInt()))
                                                             }
                                                             else -> {
                                                                 slideOutHorizontally(
-                                                                    tween(outDur, easing = FastOutSlowInEasing)
-                                                                ) { -it / 4 } + fadeOut(tween(outDur))
+                                                                    tween(outDur, easing = pixelEase)
+                                                                ) { -(it * 0.14f).roundToInt() } +
+                                                                    fadeOut(tween((outDur * 0.85f).toInt())) +
+                                                                    scaleOut(
+                                                                        targetScale = 0.97f,
+                                                                        animationSpec = tween(outDur, easing = pixelEase)
+                                                                    )
                                                             }
                                                         }
                                                     },
@@ -1114,26 +1220,35 @@ private fun VolnaAppRoot(
                                                             animLv == "minimal" || transStyle == "fade" -> fadeIn(tween(dur))
                                                             tabSign != null && transStyle == "scale" -> {
                                                                 fadeIn(tween(dur)) + scaleIn(
-                                                                    initialScale = 0.95f,
-                                                                    animationSpec = tween(dur, easing = FastOutSlowInEasing)
+                                                                    initialScale = 0.94f,
+                                                                    animationSpec = tween(dur, easing = pixelEase)
                                                                 )
                                                             }
                                                             tabSign != null -> {
                                                                 slideInHorizontally(
-                                                                    tween(dur, easing = FastOutSlowInEasing)
-                                                                ) { (it * 0.45f).roundToInt() * tabSign } +
-                                                                    fadeIn(tween((dur * 0.85f).toInt()))
+                                                                    tween(dur, easing = pixelEase)
+                                                                ) { (it * 0.24f).roundToInt() * tabSign } +
+                                                                    fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                    scaleIn(
+                                                                        initialScale = 0.965f,
+                                                                        animationSpec = tween(dur, easing = pixelEase)
+                                                                    )
                                                             }
                                                             else -> {
                                                                 slideInHorizontally(
-                                                                    tween(dur, easing = FastOutSlowInEasing)
-                                                                ) { -it / 4 } + fadeIn(tween(dur))
+                                                                    tween(dur, easing = pixelEase)
+                                                                ) { -(it * 0.16f).roundToInt() } +
+                                                                    fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                    scaleIn(
+                                                                        initialScale = 0.97f,
+                                                                        animationSpec = tween(dur, easing = pixelEase)
+                                                                    )
                                                             }
                                                         }
                                                     },
                                                     popExitTransition = {
                                                         val transStyle = bridge.settingsState.navTransitionStyle
-                                                        val outDur = (dur * 0.85f).toInt()
+                                                        val outDur = (dur * 0.82f).toInt()
                                                         val tabSign = computeDirectionalSlideSign(
                                                             tabIndexForRoute(initialState.destination.route),
                                                             tabIndexForRoute(targetState.destination.route)
@@ -1143,14 +1258,15 @@ private fun VolnaAppRoot(
                                                                 fadeOut(tween(outDur))
                                                             tabSign != null -> {
                                                                 slideOutHorizontally(
-                                                                    tween(outDur, easing = FastOutSlowInEasing)
-                                                                ) { -(it * 0.35f).roundToInt() * tabSign } +
-                                                                    fadeOut(tween((outDur * 0.90f).toInt()))
+                                                                    tween(outDur, easing = pixelEase)
+                                                                ) { -(it * 0.14f).roundToInt() * tabSign } +
+                                                                    fadeOut(tween((outDur * 0.85f).toInt()))
                                                             }
                                                             else -> {
                                                                 slideOutHorizontally(
-                                                                    tween(outDur, easing = FastOutSlowInEasing)
-                                                                ) { it / 3 } + fadeOut(tween(outDur))
+                                                                    tween(outDur, easing = pixelEase)
+                                                                ) { (it * 0.28f).roundToInt() } +
+                                                                    fadeOut(tween((outDur * 0.85f).toInt()))
                                                             }
                                                         }
                                                     },
@@ -1209,7 +1325,6 @@ private fun VolnaAppRoot(
                                                                 onOpenTrackActions = { bridge.activeTrackActionSheet = it },
                                                                 onImportAudioClick = { audioPickerLauncher.launch(supportedAudioMimes) },
                                                                 onOpenEqualizer = { bridge.showEqualizerSheet = true },
-                                                                onOpenInsights = { bridge.showInsightsSheet = true },
                                                                 onOpenSettings = { openSettingsScreen() },
                                                                 onOpenAccountMenu = {
                                                                     navController.navigate(ProfileRoute) {
@@ -1217,9 +1332,13 @@ private fun VolnaAppRoot(
                                                                     }
                                                                 },
                                                                 onOpenVersionDialog = { bridge.showVersionDialog = true },
+                                                                onAddToQueueNext = { track -> viewModel.addToQueue(track, true) },
                                                                 collageTemplate = bridge.settingsState.collageTemplate,
                                                                 autoSwitchCollage = bridge.settingsState.autoSwitchCollage,
-                                                                smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled
+                                                                smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled,
+                                                                animationsLevel = animLv,
+                                                                customDisplayName = bridge.settingsState.userCustomName,
+                                                                customAvatarUri = bridge.settingsState.userCustomAvatarUri
                                                             )
                                                         }
                                                     }
@@ -1247,7 +1366,8 @@ private fun VolnaAppRoot(
                                                                 onPlayTrack = viewModel::playTrack,
                                                                 onLikeTrack = viewModel::toggleLike,
                                                                 onDownloadTrack = viewModel::toggleOfflineDownload,
-                                                                onOpenTrackActions = { bridge.activeTrackActionSheet = it }
+                                                                onOpenTrackActions = { bridge.activeTrackActionSheet = it },
+                                                                onAddToQueueNext = { track -> viewModel.addToQueue(track, true) }
                                                             )
                                                         }
                                                     }
@@ -1289,7 +1409,6 @@ private fun VolnaAppRoot(
                                                                 onOpenFolder = { folder ->
                                                                     openCollectionFullScreen("folder", folder.name, folder.name, s.tabFolders)
                                                                 },
-                                                                onOpenInsights = { bridge.showInsightsSheet = true },
                                                                 onOpenAccountMenu = {
                                                                     navController.navigate(ProfileRoute) {
                                                                         launchSingleTop = true
@@ -1306,6 +1425,7 @@ private fun VolnaAppRoot(
                                                                 onBatchAddToPlaylist = { selected -> bridge.tracksForPlaylistAdd = selected },
                                                                 onBatchEditTags = { selected -> bridge.tracksForBatchEditor = selected },
                                                                 onBatchDeleteTracks = viewModel::deleteTracksBatch,
+                                                                onAddToQueueNext = { track -> viewModel.addToQueue(track, true) },
                                                                 libraryGridFolders = bridge.settingsState.libraryGridFolders,
                                                                 backGestureNavigatesFolders = bridge.settingsState.backGestureNavigatesFolders,
                                                                 smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled,
@@ -1316,16 +1436,25 @@ private fun VolnaAppRoot(
 
                                                     composable<PlaylistDetailRoute>(
                                                         enterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.965f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         exitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { -(it * 0.14f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt())) +
+                                                                scaleOut(targetScale = 0.975f, animationSpec = tween(outDur, easing = pixelEase))
                                                         },
                                                         popEnterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { -(it * 0.16f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.975f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         popExitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt()))
                                                         }
                                                     ) { backStack ->
                                                         val route = backStack.toRoute<PlaylistDetailRoute>()
@@ -1365,22 +1494,33 @@ private fun VolnaAppRoot(
                                                             onOpenTrackActions = { bridge.activeTrackActionSheet = it },
                                                             onBatchLike = { ids -> viewModel.likeTracksBatch(ids, liked = true) },
                                                             onBatchAddToQueue = viewModel::addTracksToQueueBatch,
-                                                            onBatchEditTags = { selected -> bridge.tracksForBatchEditor = selected }
+                                                            onBatchEditTags = { selected -> bridge.tracksForBatchEditor = selected },
+                                                            onAddToQueueNext = { track -> viewModel.addToQueue(track, true) },
+                                                            coverZoomOnPause = bridge.settingsState.playlistCoverZoomOnPause
                                                         )
                                                     }
 
                                                     composable<CollectionRoute>(
                                                         enterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.965f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         exitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { -(it * 0.14f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt())) +
+                                                                scaleOut(targetScale = 0.975f, animationSpec = tween(outDur, easing = pixelEase))
                                                         },
                                                         popEnterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { -(it * 0.16f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.975f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         popExitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt()))
                                                         }
                                                     ) { backStack ->
                                                         val route = backStack.toRoute<CollectionRoute>()
@@ -1415,31 +1555,43 @@ private fun VolnaAppRoot(
                                                             onPlayTrack = viewModel::playTrack,
                                                             onLikeTrack = viewModel::toggleLike,
                                                             onDownloadTrack = viewModel::toggleOfflineDownload,
-                                                            onOpenTrackActions = { bridge.activeTrackActionSheet = it }
+                                                            onOpenTrackActions = { bridge.activeTrackActionSheet = it },
+                                                            onAddToQueueNext = { track -> viewModel.addToQueue(track, true) }
                                                         )
                                                     }
 
                                                     composable<SettingsRoute>(
                                                         enterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.965f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         exitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { -(it * 0.14f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt())) +
+                                                                scaleOut(targetScale = 0.975f, animationSpec = tween(outDur, easing = pixelEase))
                                                         },
                                                         popEnterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { -(it * 0.16f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.975f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         popExitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt()))
                                                         }
                                                     ) {
+                                                        val caps by viewModel.audioCapabilities.collectAsStateWithLifecycle()
                                                         SettingsScreen(
                                                             settings = bridge.settingsState,
                                                             authState = bridge.authState,
                                                             isSyncing = bridge.isSyncingSpotify,
                                                             isScanningFolders = bridge.isScanningFolders,
                                                             offlineStorageBytes = bridge.offlineStorageBytes,
-                                                            audioCapabilities = bridge.audioCapabilities,
+                                                            storageBreakdown = bridge.storageBreakdown,
+                                                            audioCapabilities = caps,
                                                             actions = settingsActions,
                                                             onBack = { navController.popBackStack() }
                                                         )
@@ -1447,18 +1599,28 @@ private fun VolnaAppRoot(
 
                                                     composable<ProfileRoute>(
                                                         enterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.965f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         exitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { -(it * 0.14f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt())) +
+                                                                scaleOut(targetScale = 0.975f, animationSpec = tween(outDur, easing = pixelEase))
                                                         },
                                                         popEnterTransition = {
-                                                            slideInHorizontally(tween(dur, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(dur))
+                                                            slideInHorizontally(tween(dur, easing = pixelEase)) { -(it * 0.16f).roundToInt() } +
+                                                                fadeIn(tween((dur * 0.85f).toInt())) +
+                                                                scaleIn(initialScale = 0.975f, animationSpec = tween(dur, easing = pixelEase))
                                                         },
                                                         popExitTransition = {
-                                                            slideOutHorizontally(tween((dur * 0.85f).toInt(), easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween((dur * 0.85f).toInt()))
+                                                            val outDur = (dur * 0.82f).toInt()
+                                                            slideOutHorizontally(tween(outDur, easing = pixelEase)) { (it * 0.28f).roundToInt() } +
+                                                                fadeOut(tween((outDur * 0.85f).toInt()))
                                                         }
                                                     ) {
+                                                        val wrapped by viewModel.wrappedSummary.collectAsStateWithLifecycle()
                                                         AccountProfileScreen(
                                                             authState = bridge.authState,
                                                             isSyncing = bridge.isSyncingSpotify,
@@ -1472,9 +1634,20 @@ private fun VolnaAppRoot(
                                                             onBack = { navController.popBackStack() },
                                                             onOpenSettings = { openSettingsScreen() },
                                                             onOpenEqualizer = { bridge.showEqualizerSheet = true },
-                                                            onOpenInsights = { bridge.showInsightsSheet = true },
-                                                            wrappedYear = bridge.wrappedSummary.year,
+                                                            wrappedYear = wrapped.year,
+                                                            isDecemberSeason = wrapped.isDecemberSeason,
+                                                            customSpotifyClientId = bridge.settingsState.customSpotifyClientId,
+                                                            customDisplayName = bridge.settingsState.userCustomName,
+                                                            customAvatarUri = bridge.settingsState.userCustomAvatarUri,
                                                             onOpenWrapped = { bridge.showWrappedSheet = true },
+                                                            onSaveClientIdAndConnect = viewModel::saveClientIdAndConnectSpotify,
+                                                            onSaveProfileName = viewModel::setCustomProfileName,
+                                                            onPickProfileAvatar = {
+                                                                avatarPickerLauncher.launch(
+                                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                                )
+                                                            },
+                                                            onClearProfileAvatar = viewModel::clearCustomAvatar,
                                                             onToggleOfflineOnly = viewModel::setOfflineOnlyMode,
                                                             onConnectSpotify = viewModel::startSpotifyLogin,
                                                             onSyncSpotify = viewModel::syncSpotifyLibrary,
@@ -1497,6 +1670,8 @@ private fun VolnaAppRoot(
                                                 settings = bridge.settingsState,
                                                 bluetoothInfo = bridge.bluetoothInfo,
                                                 actions = playerActions,
+                                                audioMeter = bridge.audioMeter,
+                                                progressFlow = viewModel.playbackProgress,
                                                 onExpandFullscreen = { openLyrics ->
                                                     bridge.playerOpenWithLyrics = openLyrics
                                                     bridge.isPlayerExpanded = true
@@ -1523,87 +1698,115 @@ private fun VolnaAppRoot(
                                 ) {
                                     val cornerDp = bridge.settingsState.navBarCornerRadiusDp.coerceIn(12f, 34f).dp
                                     if (bridge.isLandscapeTablet) {
-                                        Box(
+                                        BoxWithConstraints(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .navigationBarsPadding()
                                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                                         ) {
-                                            AnimatedVisibility(
-                                                visible = bridge.hasBottomNav,
-                                                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(200)),
-                                                exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
-                                                modifier = Modifier.align(Alignment.BottomStart)
-                                            ) {
-                                                FloatingPixelNavPill(
-                                                    items = bridge.navItems,
-                                                    currentRoute = bridge.currentRoute,
-                                                    compact = bridge.settingsState.navBarCompact,
-                                                    cornerRadius = cornerDp,
-                                                    animationsLevel = bridge.settingsState.animationsLevel,
-                                                    tapTickFor = bridge::tapTickFor,
-                                                    onNavigate = ::navigateToTab,
-                                                    hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
-                                                    glassOpacity = bridge.settingsState.glassOpacity,
-                                                    onPillBoundsInWindow = { l, t, r, b ->
-                                                        bridge.navLeft = l
-                                                        bridge.navTop = t
-                                                        bridge.navRight = r
-                                                        bridge.navBottom = b
-                                                    }
-                                                )
+                                            val navMaxWidth = if (bridge.hasMiniPlayer) {
+                                                (maxWidth * 0.46f).coerceIn(220.dp, 380.dp)
+                                            } else {
+                                                maxWidth
                                             }
-
-                                            AnimatedVisibility(
-                                                visible = bridge.hasMiniPlayer,
-                                                enter = slideInVertically(
-                                                    initialOffsetY = { it },
-                                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                                                ) + fadeIn(tween(200)),
-                                                exit = slideOutVertically(
-                                                    targetOffsetY = { it },
-                                                    animationSpec = tween(160)
-                                                ) + fadeOut(tween(150)),
-                                                modifier = Modifier.align(Alignment.BottomEnd)
+                                            val miniMaxWidth = if (bridge.hasBottomNav) {
+                                                (maxWidth - navMaxWidth - 14.dp).coerceIn(240.dp, 420.dp)
+                                            } else {
+                                                minOf(maxWidth, 440.dp)
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.Bottom,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                ExpressiveMiniPlayer(
-                                                    playbackState = bridge.playbackState,
-                                                    gesturesEnabled = bridge.settingsState.miniPlayerGesturesEnabled,
-                                                    animationsLevel = bridge.settingsState.animationsLevel,
-                                                    luminousGlow = bridge.settingsState.miniPlayerLuminousGlow,
-                                                    hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
-                                                    glassOpacity = bridge.settingsState.glassOpacity,
-                                                    adaptivePaletteEnabled = bridge.settingsState.adaptivePaletteEnabled,
-                                                    showProgressBar = bridge.settingsState.showMiniPlayerProgress,
-                                                    onPillBoundsInWindow = { l, t, r, b ->
-                                                        bridge.miniLeft = l
-                                                        bridge.miniTop = t
-                                                        bridge.miniRight = r
-                                                        bridge.miniBottom = b
-                                                        if ((r - l) > 1f && (b - t) > 1f) {
-                                                            bridge.lastMiniLeft = l
-                                                            bridge.lastMiniTop = t
-                                                            bridge.lastMiniRight = r
-                                                            bridge.lastMiniBottom = b
-                                                        }
-                                                    },
-                                                    onExpand = {
-                                                        if (bridge.supportsSplitPlayer) {
-                                                            bridge.isSplitPlayerVisible = true
-                                                        } else {
-                                                            bridge.playerOpenWithLyrics = false
-                                                            bridge.isPlayerExpanded = true
-                                                        }
-                                                    },
-                                                    onDismissMiniPlayer = viewModel::dismissMiniPlayer,
-                                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                                    onSkipNext = viewModel::skipNext,
-                                                    onSkipPrevious = viewModel::skipPrevious,
-                                                    modifier = Modifier.widthIn(max = 420.dp)
-                                                )
+                                                Box(modifier = Modifier.widthIn(max = navMaxWidth)) {
+                                                    androidx.compose.animation.AnimatedVisibility(
+                                                        visible = bridge.hasBottomNav,
+                                                        enter = slideInVertically(tween(220)) { it } + fadeIn(tween(200)),
+                                                        exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150))
+                                                    ) {
+                                                        FloatingPixelNavPill(
+                                                            items = bridge.navItems,
+                                                            currentRoute = bridge.currentRoute,
+                                                            compact = bridge.settingsState.navBarCompact,
+                                                            cornerRadius = cornerDp,
+                                                            animationsLevel = bridge.settingsState.animationsLevel,
+                                                            tapTickFor = bridge::tapTickFor,
+                                                            onNavigate = ::navigateToTab,
+                                                            hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
+                                                            glassOpacity = bridge.settingsState.glassOpacity,
+                                                            onPillBoundsInWindow = { l, t, r, b ->
+                                                                bridge.navLeft = l
+                                                                bridge.navTop = t
+                                                                bridge.navRight = r
+                                                                bridge.navBottom = b
+                                                            }
+                                                        )
+                                                    }
+                                                }
+
+                                                AnimatedVisibility(
+                                                    visible = bridge.hasMiniPlayer,
+                                                    enter = slideInVertically(
+                                                        initialOffsetY = { it },
+                                                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                                                    ) + fadeIn(tween(200)),
+                                                    exit = slideOutVertically(
+                                                        targetOffsetY = { it },
+                                                        animationSpec = tween(160)
+                                                    ) + fadeOut(tween(150))
+                                                ) {
+                                                    ExpressiveMiniPlayer(
+                                                        playbackState = bridge.playbackState,
+                                                        onToggleLike = viewModel::toggleLike,
+                                                        horizontalPadding = 0.dp,
+                                                        progressFlow = viewModel.playbackProgress,
+                                                        gesturesEnabled = bridge.settingsState.miniPlayerGesturesEnabled,
+                                                        animationsLevel = bridge.settingsState.animationsLevel,
+                                                        luminousGlow = bridge.settingsState.miniPlayerLuminousGlow,
+                                                        hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
+                                                        glassOpacity = bridge.settingsState.glassOpacity,
+                                                        adaptivePaletteEnabled = bridge.settingsState.adaptivePaletteEnabled,
+                                                        showProgressBar = bridge.settingsState.showMiniPlayerProgress,
+                                                        onPillBoundsInWindow = { l, t, r, b ->
+                                                            bridge.miniLeft = l
+                                                            bridge.miniTop = t
+                                                            bridge.miniRight = r
+                                                            bridge.miniBottom = b
+                                                            if ((r - l) > 1f && (b - t) > 1f) {
+                                                                bridge.lastMiniLeft = l
+                                                                bridge.lastMiniTop = t
+                                                                bridge.lastMiniRight = r
+                                                                bridge.lastMiniBottom = b
+                                                            }
+                                                        },
+                                                        onExpand = {
+                                                            if (bridge.supportsSplitPlayer) {
+                                                                bridge.isSplitPlayerVisible = true
+                                                            } else {
+                                                                bridge.playerOpenWithLyrics = false
+                                                                bridge.isPlayerExpanded = true
+                                                            }
+                                                        },
+                                                        onDismissMiniPlayer = viewModel::dismissMiniPlayer,
+                                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                                        onSkipNext = viewModel::skipNext,
+                                                        onSkipPrevious = viewModel::skipPrevious,
+                                                        modifier = Modifier.widthIn(max = miniMaxWidth)
+                                                    )
+                                                }
                                             }
                                         }
                                     } else {
+                                        val isMinimalAnim = bridge.settingsState.animationsLevel == "minimal"
+                                        val barAnimDur = if (isMinimalAnim) 120 else 250
+                                        val sysBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                                        val miniBottomGap by animateDpAsState(
+                                            targetValue = if (bridge.hasBottomNav) 6.dp else sysBottomPad + 10.dp,
+                                            animationSpec = tween(barAnimDur, easing = FastOutSlowInEasing),
+                                            label = "portraitMiniBottomGap"
+                                        )
+
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier.fillMaxWidth()
@@ -1612,15 +1815,27 @@ private fun VolnaAppRoot(
                                                 visible = bridge.hasMiniPlayer,
                                                 enter = slideInVertically(
                                                     initialOffsetY = { it },
-                                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                                                ) + fadeIn(tween(200)),
+                                                    animationSpec = if (isMinimalAnim) {
+                                                        tween(120)
+                                                    } else {
+                                                        spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
+                                                    }
+                                                ) + expandVertically(
+                                                    expandFrom = Alignment.Bottom,
+                                                    animationSpec = tween(barAnimDur, easing = FastOutSlowInEasing)
+                                                ) + fadeIn(tween(barAnimDur)),
                                                 exit = slideOutVertically(
                                                     targetOffsetY = { it },
-                                                    animationSpec = tween(160)
-                                                ) + fadeOut(tween(150))
+                                                    animationSpec = tween((barAnimDur * 0.82f).toInt(), easing = FastOutSlowInEasing)
+                                                ) + shrinkVertically(
+                                                    shrinkTowards = Alignment.Bottom,
+                                                    animationSpec = tween((barAnimDur * 0.82f).toInt(), easing = FastOutSlowInEasing)
+                                                ) + fadeOut(tween((barAnimDur * 0.72f).toInt()))
                                             ) {
                                                 ExpressiveMiniPlayer(
                                                     playbackState = bridge.playbackState,
+                                                    onToggleLike = viewModel::toggleLike,
+                                                    progressFlow = viewModel.playbackProgress,
                                                     gesturesEnabled = bridge.settingsState.miniPlayerGesturesEnabled,
                                                     animationsLevel = bridge.settingsState.animationsLevel,
                                                     luminousGlow = bridge.settingsState.miniPlayerLuminousGlow,
@@ -1641,114 +1856,113 @@ private fun VolnaAppRoot(
                                                         }
                                                     },
                                                     onExpand = {
-                                                        bridge.playerOpenWithLyrics = false
-                                                        bridge.isPlayerExpanded = true
+                                                        if (bridge.hasMiniPlayer) {
+                                                            bridge.playerOpenWithLyrics = false
+                                                            bridge.isPlayerExpanded = true
+                                                        }
                                                     },
                                                     onDismissMiniPlayer = viewModel::dismissMiniPlayer,
                                                     onTogglePlayPause = viewModel::togglePlayPause,
                                                     onSkipNext = viewModel::skipNext,
                                                     onSkipPrevious = viewModel::skipPrevious,
-                                                    modifier = Modifier
-                                                        .then(
-                                                            if (!bridge.hasBottomNav) Modifier.navigationBarsPadding()
-                                                            else Modifier
-                                                        )
-                                                        .padding(bottom = 8.dp)
+                                                    modifier = Modifier.padding(bottom = miniBottomGap)
                                                 )
                                             }
 
                                             AnimatedVisibility(
                                                 visible = bridge.hasBottomNav,
-                                                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(200)),
-                                                exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150))
+                                                enter = slideInVertically(
+                                                    initialOffsetY = { it },
+                                                    animationSpec = tween(barAnimDur, easing = FastOutSlowInEasing)
+                                                ) + expandVertically(
+                                                    expandFrom = Alignment.Bottom,
+                                                    animationSpec = tween(barAnimDur, easing = FastOutSlowInEasing)
+                                                ) + fadeIn(tween(barAnimDur)),
+                                                exit = slideOutVertically(
+                                                    targetOffsetY = { it },
+                                                    animationSpec = tween((barAnimDur * 0.82f).toInt(), easing = FastOutSlowInEasing)
+                                                ) + shrinkVertically(
+                                                    shrinkTowards = Alignment.Bottom,
+                                                    animationSpec = tween((barAnimDur * 0.82f).toInt(), easing = FastOutSlowInEasing)
+                                                ) + fadeOut(tween((barAnimDur * 0.72f).toInt()))
                                             ) {
-                                                if (bridge.settingsState.navBarStyle == "pill") {
-                                                    FloatingPixelNavPill(
-                                                        items = bridge.navItems,
-                                                        currentRoute = bridge.currentRoute,
-                                                        compact = bridge.settingsState.navBarCompact,
-                                                        cornerRadius = cornerDp,
-                                                        animationsLevel = bridge.settingsState.animationsLevel,
-                                                        tapTickFor = bridge::tapTickFor,
-                                                        onNavigate = ::navigateToTab,
-                                                        hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
-                                                        glassOpacity = bridge.settingsState.glassOpacity,
-                                                        onPillBoundsInWindow = { l, t, r, b ->
-                                                            bridge.navLeft = l
-                                                            bridge.navTop = t
-                                                            bridge.navRight = r
-                                                            bridge.navBottom = b
-                                                        },
-                                                        modifier = Modifier
-                                                            .navigationBarsPadding()
-                                                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
-                                                    )
-                                                } else {
-                                                    DisposableEffect(Unit) {
-                                                        onDispose {
-                                                            bridge.navLeft = 0f
-                                                            bridge.navTop = 0f
-                                                            bridge.navRight = 0f
-                                                            bridge.navBottom = 0f
-                                                        }
-                                                    }
-                                                    val navShape = RoundedCornerShape(topStart = cornerDp, topEnd = cornerDp)
-                                                    val barAlpha = if (bridge.hasLiveBackdropBlur) {
-                                                        bridge.settingsState.glassOpacity.coerceIn(0.45f, 0.92f)
+                                                Box(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    contentAlignment = Alignment.BottomCenter
+                                                ) {
+                                                    if (bridge.settingsState.navBarStyle == "pill") {
+                                                        FloatingPixelNavPill(
+                                                            items = bridge.navItems,
+                                                            currentRoute = bridge.currentRoute,
+                                                            compact = bridge.settingsState.navBarCompact,
+                                                            cornerRadius = cornerDp,
+                                                            animationsLevel = bridge.settingsState.animationsLevel,
+                                                            tapTickFor = bridge::tapTickFor,
+                                                            onNavigate = ::navigateToTab,
+                                                            hasLiveBackdropBlur = bridge.hasLiveBackdropBlur,
+                                                            glassOpacity = bridge.settingsState.glassOpacity,
+                                                            onPillBoundsInWindow = { l, t, r, b ->
+                                                                bridge.navLeft = l
+                                                                bridge.navTop = t
+                                                                bridge.navRight = r
+                                                                bridge.navBottom = b
+                                                            },
+                                                            modifier = Modifier
+                                                                .navigationBarsPadding()
+                                                                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp)
+                                                        )
                                                     } else {
-                                                        1f
-                                                    }
-                                                    Surface(
-                                                        shape = navShape,
-                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = barAlpha),
-                                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                                        tonalElevation = 0.dp,
-                                                        border = BorderStroke(
-                                                            width = 0.8.dp,
-                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                                                alpha = if (bridge.hasLiveBackdropBlur) 0.28f else 0.18f
-                                                            )
-                                                        ),
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .onGloballyPositioned { coords ->
-                                                                if (coords.isAttached) {
-                                                                    val bounds = coords.boundsInWindow()
-                                                                    bridge.navLeft = bounds.left
-                                                                    bridge.navTop = bounds.top
-                                                                    bridge.navRight = bounds.right
-                                                                    bridge.navBottom = bounds.bottom
-                                                                }
+                                                        DisposableEffect(Unit) {
+                                                            onDispose {
+                                                                bridge.navLeft = 0f
+                                                                bridge.navTop = 0f
+                                                                bridge.navRight = 0f
+                                                                bridge.navBottom = 0f
                                                             }
-                                                    ) {
-                                                        NavigationBar(
-                                                            containerColor = Color.Transparent,
-                                                            tonalElevation = 0.dp,
-                                                            modifier = if (bridge.settingsState.navBarCompact) {
-                                                                Modifier.height(70.dp)
-                                                            } else {
-                                                                Modifier
-                                                            }
+                                                        }
+                                                        val navShape = RoundedCornerShape(topStart = cornerDp, topEnd = cornerDp)
+                                                        Surface(
+                                                            shape = navShape,
+                                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                                            tonalElevation = 6.dp,
+                                                            shadowElevation = 6.dp,
+                                                            border = BorderStroke(
+                                                                width = 0.8.dp,
+                                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+                                                            ),
+                                                            modifier = Modifier.fillMaxWidth()
                                                         ) {
-                                                            bridge.navItems.forEach { item ->
-                                                                val selected = bridge.currentRoute == item.qualifiedName
-                                                                NavigationBarItem(
-                                                                    selected = selected,
-                                                                    onClick = { navigateToTab(item.routeObj) },
-                                                                    icon = {
-                                                                        AnimatedBottomNavIcon(
-                                                                            kind = item.kind,
-                                                                            selected = selected,
-                                                                            tapTick = bridge.tapTickFor(item.kind),
-                                                                            tint = LocalContentColor.current,
-                                                                            animationsLevel = bridge.settingsState.animationsLevel
-                                                                        )
-                                                                    },
-                                                                    label = if (bridge.settingsState.navBarCompact) null else {
-                                                                        { Text(item.label) }
-                                                                    },
-                                                                    modifier = Modifier.testTag(item.testTag)
-                                                                )
+                                                            NavigationBar(
+                                                                containerColor = Color.Transparent,
+                                                                tonalElevation = 0.dp,
+                                                                windowInsets = NavigationBarDefaults.windowInsets,
+                                                                modifier = if (bridge.settingsState.navBarCompact) {
+                                                                    Modifier.height(70.dp)
+                                                                } else {
+                                                                    Modifier
+                                                                }
+                                                            ) {
+                                                                bridge.navItems.forEach { item ->
+                                                                    val selected = bridge.currentRoute == item.qualifiedName
+                                                                    NavigationBarItem(
+                                                                        selected = selected,
+                                                                        onClick = { navigateToTab(item.routeObj) },
+                                                                        icon = {
+                                                                            AnimatedBottomNavIcon(
+                                                                                kind = item.kind,
+                                                                                selected = selected,
+                                                                                tapTick = bridge.tapTickFor(item.kind),
+                                                                                tint = LocalContentColor.current,
+                                                                                animationsLevel = bridge.settingsState.animationsLevel
+                                                                            )
+                                                                        },
+                                                                        label = if (bridge.settingsState.navBarCompact) null else {
+                                                                            { Text(item.label) }
+                                                                        },
+                                                                        modifier = Modifier.testTag(item.testTag)
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1762,40 +1976,6 @@ private fun VolnaAppRoot(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-
-                AnimatedVisibility(
-                    visible = wrappedSummary.isDecemberSeason &&
-                        !bridge.wrappedBannerDismissed &&
-                        !isSubScreenRoute &&
-                        !bridge.isPlayerExpanded &&
-                        !bridge.showOnboarding &&
-                        !bridge.showWrappedSheet,
-                    enter = slideInVertically(
-                        initialOffsetY = { it },
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                    ) + fadeIn(tween(220)),
-                    exit = slideOutVertically(
-                        targetOffsetY = { it },
-                        animationSpec = tween(180)
-                    ) + fadeOut(tween(150)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = bottomOverlayPadding + 8.dp)
-                ) {
-                    FloatingWrappedBottomPill(
-                        summary = wrappedSummary,
-                        onOpen = { bridge.showWrappedSheet = true },
-                        onDismiss = { bridge.wrappedBannerDismissed = true }
-                    )
-                }
-
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = bottomOverlayPadding + 8.dp)
-                )
             }
         }
 
@@ -1805,11 +1985,26 @@ private fun VolnaAppRoot(
             settings = settingsState,
             bluetoothInfo = bluetoothInfo,
             actions = playerActions,
+            audioMeter = audioMeter,
+            progressFlow = viewModel.playbackProgress,
             initialShowLyrics = bridge.playerOpenWithLyrics,
             miniLeft = bridge.lastMiniLeft,
             miniTop = bridge.lastMiniTop,
             miniRight = bridge.lastMiniRight,
-            miniBottom = bridge.lastMiniBottom
+            miniBottom = bridge.lastMiniBottom,
+            isSearchingOnlineLyrics = isSearchingLyrics
+        )
+
+        VolnaBottomToastHost(
+            toast = activeToast,
+            onDismiss = { activeToast = null },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp)
+                .padding(
+                    bottom = if (bridge.isPlayerExpanded) sysNavBottomInset + 16.dp
+                    else bottomOverlayPadding + 8.dp
+                )
         )
 
         BackHandler(enabled = bridge.showOnboarding) {
@@ -1919,6 +2114,8 @@ private fun VolnaAppRoot(
     }
 
     if (bridge.showEqualizerSheet) {
+        val eqState by viewModel.audioEffectsState.collectAsStateWithLifecycle()
+        val savedDeviceProfiles by viewModel.savedDeviceProfiles.collectAsStateWithLifecycle()
         EqualizerBottomSheet(
             eqState = eqState,
             btDeviceName = bluetoothInfo.deviceName,
@@ -1930,6 +2127,7 @@ private fun VolnaAppRoot(
             onToggleEnabled = viewModel::toggleEqEnabled,
             onSelectPreset = viewModel::selectEqPreset,
             onBandChange = viewModel::setEqBandLevel,
+            onToggleBassBoost = viewModel::setBassBoostEnabled,
             onBassBoostChange = viewModel::setBassBoost,
             onToggleLoudness = viewModel::setLoudnessEnabled,
             onLoudnessGainChange = viewModel::setLoudnessGain,
@@ -1941,6 +2139,35 @@ private fun VolnaAppRoot(
             onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
             onAudioPitchChange = viewModel::setAudioPitch,
             onResetDsp = viewModel::resetDspToFlat
+        )
+    }
+
+    if (bridge.showBluetoothSheet) {
+        val audioCaps by viewModel.audioCapabilities.collectAsStateWithLifecycle()
+        val savedDeviceProfiles by viewModel.savedDeviceProfiles.collectAsStateWithLifecycle()
+        com.example.ui.screens.BluetoothAudioDeviceSheet(
+            btInfo = bluetoothInfo,
+            audioCapabilities = audioCaps,
+            savedDeviceProfiles = savedDeviceProfiles,
+            autoPlayOnBluetooth = settingsState.autoPlayOnBluetooth,
+            onToggleAutoPlay = viewModel::setAutoPlayOnBluetooth,
+            onApplyDeviceProfile = viewModel::applyEqProfileForDevice,
+            onSaveProfileForDevice = viewModel::saveCurrentEqProfileForDevice,
+            onDeleteDeviceProfile = viewModel::deleteDeviceEqProfile,
+            onRefreshBattery = {
+                viewModel.refreshBluetoothState()
+                viewModel.refreshAudioCapabilities()
+            },
+            onOpenEqualizer = { bridge.showEqualizerSheet = true },
+            onOpenBluetoothSettings = {
+                runCatching {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            },
+            onDismiss = { bridge.showBluetoothSheet = false }
         )
     }
 
@@ -1968,17 +2195,8 @@ private fun VolnaAppRoot(
         )
     }
 
-    if (bridge.showInsightsSheet) {
-        ListeningInsightsSheet(
-            allTracks = allTracks,
-            totalListeningMs = settingsState.totalListeningMs,
-            wrappedYear = wrappedSummary.year,
-            onOpenWrapped = { bridge.showWrappedSheet = true },
-            onDismiss = { bridge.showInsightsSheet = false }
-        )
-    }
-
     if (bridge.showWrappedSheet) {
+        val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
         WrappedStoryDialog(
             summary = wrappedSummary,
             onDismiss = { bridge.showWrappedSheet = false },
@@ -1993,10 +2211,11 @@ private fun VolnaAppRoot(
 
     val currentTrack = playbackState.currentTrack
     if (bridge.showBookmarksSheet && currentTrack != null) {
+        val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
         BookmarksBottomSheet(
             track = currentTrack,
             bookmarks = bookmarks,
-            positionMs = playbackState.positionMs,
+            progressFlow = viewModel.playbackProgress,
             onDismiss = { bridge.showBookmarksSheet = false },
             onAddBookmark = { label -> viewModel.addBookmarkForCurrentTrack(label) },
             onSeekToBookmark = { pos -> viewModel.seekTo(pos) },
@@ -2016,59 +2235,38 @@ private fun VolnaVersionDialog(
     onDismiss: () -> Unit
 ) {
     val strings = rememberAppStrings()
-    AlertDialog(
+    VolnaPixelDialog(
         onDismissRequest = onDismiss,
-        icon = {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Waves,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-        },
-        title = {
-            Text(
-                text = strings.versionDialogTitle,
-                fontWeight = FontWeight.Bold
+        title = strings.versionDialogTitle,
+        subtitle = "${strings.appName} v${BuildConfig.VERSION_NAME} • ${strings.versionBetaBadge}",
+        centerHeader = true,
+        customBadge = {
+            LiveAnimatedWaveBadge(
+                badgeSize = 58.dp,
+                isAnimated = true
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "${strings.appName} v${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "${strings.versionBuildLabel}: #${BuildConfig.VERSION_CODE}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = strings.versionEngineLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         },
         confirmButton = {
             Button(
                 onClick = onDismiss,
+                shape = CircleShape,
                 modifier = Modifier.testTag("version_dialog_ok_button")
             ) {
-                Text(strings.versionOkBtn)
+                Text(strings.versionOkBtn, fontWeight = FontWeight.Bold)
             }
         }
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            PixelGroupedInfoRow(
+                label = strings.versionBuildLabel,
+                value = "#${BuildConfig.VERSION_CODE} (${strings.versionBetaBadge})",
+                shape = pixelGroupShape(0, 2)
+            )
+            PixelGroupedInfoRow(
+                label = strings.aboutEngineTitle,
+                value = "Media3 ExoPlayer • 64-bit DSP",
+                shape = pixelGroupShape(1, 2)
+            )
+        }
+    }
 }

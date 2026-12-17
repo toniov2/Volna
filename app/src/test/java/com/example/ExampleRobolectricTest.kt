@@ -24,7 +24,9 @@ import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.MorphPolygonShape
 import com.example.ui.theme.PolygonShape
 import com.example.widget.VolnaWidgetUpdater
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -277,8 +279,14 @@ class ExampleRobolectricTest {
       windowRight = 388f,
       windowBottom = 860f
     )
-    host.setBackgroundBlurFraction(0.8f, 20f)
+    host.setBackgroundBlurFraction(0.05f, 20f)
+    assertEquals(android.view.View.VISIBLE, host.blurView.visibility)
+    host.setBackgroundBlurFraction(0.25f, 20f)
+    assertEquals(android.view.View.GONE, host.blurView.visibility)
+    host.setBackgroundBlurFraction(1.0f, 20f, isOpaqueFullOverlay = true)
+    assertEquals(android.view.View.GONE, host.blurView.visibility)
     host.setBackgroundBlurFraction(0f, 20f)
+    assertEquals(android.view.View.VISIBLE, host.blurView.visibility)
     assertNotNull(host.contentComposeView)
     assertNotNull(host.bottomOverlayComposeView)
   }
@@ -344,13 +352,14 @@ class ExampleRobolectricTest {
     assertEquals(1.0f, defaults.lyricsFontSizeScale, 0.001f)
     assertEquals(1.0f, defaults.defaultPlaybackSpeed, 0.001f)
     assertEquals(100, defaults.coverCacheLimitMb)
-    assertTrue(defaults.blurEnabled)
+    assertFalse(defaults.blurEnabled)
     assertTrue(defaults.sleepTimerFadeOut)
     assertTrue(defaults.autoScanLrcEnabled)
     assertTrue(defaults.smoothCornersEnabled)
     assertTrue(defaults.swipeCoverToSkipEnabled)
     assertTrue(defaults.showMiniPlayerProgress)
-    assertTrue(defaults.frostedPlayerBackdrop)
+    assertFalse(defaults.frostedPlayerBackdrop)
+    assertTrue(defaults.playlistCoverZoomOnPause)
 
     val ru = resolveAppStrings("ru")
     val en = resolveAppStrings("en")
@@ -358,6 +367,10 @@ class ExampleRobolectricTest {
     assertEquals("Sync to current", en.lyricsJumpToActiveBtn)
     assertEquals("Волна • Бета-тест", ru.appBetaBadge)
     assertEquals("Volna • Beta", en.appBetaBadge)
+    assertEquals("Добавить", ru.addBtn)
+    assertEquals("Add", en.addBtn)
+    assertTrue(ru.versionBetaBadge.isNotBlank())
+    assertTrue(en.versionBetaBadge.isNotBlank())
     assertTrue(ru.navTransitionFade.isNotBlank())
     assertTrue(en.coverStyleVinyl.isNotBlank())
     assertTrue(ru.settingsFrostedPlayerTitle.isNotBlank())
@@ -450,4 +463,128 @@ class ExampleRobolectricTest {
       db.close()
     }
   }
+
+  @Test
+  fun `app version stays 0_x beta and visualizer settings persist cleanly`() = kotlinx.coroutines.runBlocking {
+    assertTrue("Expected 0.x beta version, got ${BuildConfig.VERSION_NAME}", BuildConfig.VERSION_NAME.startsWith("0."))
+    assertEquals("0.3.2-beta", BuildConfig.VERSION_NAME)
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PrefsDataStore(context)
+    val defaults = com.example.data.local.VolnaSettingsState()
+    assertTrue(defaults.playerVisualizerEnabled)
+    assertEquals("wave", defaults.playerVisualizerStyle)
+    assertTrue(defaults.motionBlurEnabled)
+
+    prefs.setPlayerVisualizerEnabled(false)
+    prefs.setPlayerVisualizerStyle("aurora")
+    prefs.setMotionBlurEnabled(false)
+
+    val updated = prefs.settingsFlow.first()
+    assertFalse(updated.playerVisualizerEnabled)
+    assertEquals("aurora", updated.playerVisualizerStyle)
+    assertFalse(updated.motionBlurEnabled)
+
+    val ru = resolveAppStrings("ru")
+    val en = resolveAppStrings("en")
+    assertTrue(ru.settingsVisualizerTitle.isNotBlank())
+    assertTrue(en.settingsMotionBlurTitle.isNotBlank())
+    assertTrue(ru.onboardingSpotifyGuideTitle.isNotBlank())
+    assertTrue(en.storageCoverCacheLabel.isNotBlank())
+  }
+
+  @Test
+  fun `new expressive living polygons render valid outlines`() {
+    val density = Density(1f)
+    val shapes = listOf(
+      ExpressivePolygons.SoftWave8,
+      ExpressivePolygons.Lotus10,
+      ExpressivePolygons.RibbonOval,
+      ExpressivePolygons.SoftOctagon,
+      ExpressivePolygons.RippleBurst,
+      ExpressivePolygons.SunnyBurst
+    )
+    shapes.forEach { polygon ->
+      val outline = PolygonShape(polygon).createOutline(Size(140f, 140f), LayoutDirection.Ltr, density)
+      assertTrue("Expected Outline.Generic for expressive polygon", outline is Outline.Generic)
+    }
+  }
+
+  @Test
+  fun `storage breakdown sums accurately and clears cover cache`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = com.example.data.MusicRepository.getInstance(context)
+    val coverDir = java.io.File(context.cacheDir, "coil_cache").apply { mkdirs() }
+    val dummyCover = java.io.File(coverDir, "test_cover.bin")
+    dummyCover.writeBytes(ByteArray(2048) { 1 })
+
+    val before = repo.getStorageBreakdown()
+    assertTrue("Expected cover cache bytes >= 2048", before.coverCacheBytes >= 2048L)
+    assertEquals(
+      before.offlineAudioBytes + before.bundledAudioBytes + before.coverCacheBytes + before.databaseBytes,
+      before.totalBytes
+    )
+
+    val freed = repo.clearCoverArtCache()
+    assertTrue("Expected freed bytes >= 2048", freed >= 2048L)
+    assertFalse(dummyCover.exists())
+  }
+
+  @Test
+  fun `bass boost and 3d spatial preserve strength when toggled off and back on`() {
+    AudioEffectsManager.setEnabled(true)
+    AudioEffectsManager.setBassBoost(750)
+    assertEquals(750, AudioEffectsManager.state.value.bassBoostStrength)
+    assertTrue(AudioEffectsManager.state.value.bassBoostEnabled)
+
+    AudioEffectsManager.setBassBoostEnabled(false)
+    assertFalse(AudioEffectsManager.state.value.bassBoostEnabled)
+    assertEquals(750, AudioEffectsManager.state.value.bassBoostStrength)
+
+    AudioEffectsManager.setBassBoostEnabled(true)
+    assertTrue(AudioEffectsManager.state.value.bassBoostEnabled)
+    assertEquals(750, AudioEffectsManager.state.value.bassBoostStrength)
+
+    AudioEffectsManager.setVirtualizerStrength(680)
+    assertTrue(AudioEffectsManager.state.value.virtualizerEnabled)
+    assertEquals(680, AudioEffectsManager.state.value.virtualizerStrength)
+
+    AudioEffectsManager.setVirtualizerEnabled(false)
+    assertFalse(AudioEffectsManager.state.value.virtualizerEnabled)
+    assertEquals(680, AudioEffectsManager.state.value.virtualizerStrength)
+
+    AudioEffectsManager.setVirtualizerEnabled(true)
+    assertTrue(AudioEffectsManager.state.value.virtualizerEnabled)
+    assertEquals(680, AudioEffectsManager.state.value.virtualizerStrength)
+  }
+
+  @Test
+  fun `custom profile name avatar and eq effects persist across reads`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PrefsDataStore(context)
+
+    prefs.setCustomProfileName("Артём Волна")
+    prefs.setCustomProfileAvatarUri("file:///data/user/0/com.example/files/profile_avatar/avatar_1.jpg")
+    prefs.saveAudioEffectsPrefs(
+      eqEnabled = true,
+      presetName = com.example.player.EqPreset.BASS_BOOST.name,
+      bassStrength = 640,
+      loudnessEnabled = true,
+      loudnessGainMb = 450,
+      virtualizerEnabled = false,
+      virtualizerStrength = 520,
+      bassBoostEnabled = false,
+      bandLevelsMillibels = listOf(300, 150, 0, -100, 400)
+    )
+
+    val saved = prefs.settingsFlow.first()
+    assertEquals("Артём Волна", saved.userCustomName)
+    assertEquals("file:///data/user/0/com.example/files/profile_avatar/avatar_1.jpg", saved.userCustomAvatarUri)
+    assertFalse(saved.bassBoostEnabled)
+    assertEquals(640, saved.bassBoostStrength)
+    assertFalse(saved.virtualizerEnabled)
+    assertEquals(520, saved.virtualizerStrength)
+    assertEquals(listOf(300, 150, 0, -100, 400), saved.eqBandLevelsMillibels)
+  }
 }
+
